@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "image": {
+    "width": 1598,
+    "height": 1970
+  },
+  "metresPerPixel": null,
+  "source": "reference_trace",
+  "footprint": [
+    [
+      94.25,
+      141.33
+    ],
+    [
+      1336.66,
+      141.33
+    ],
+    [
+      1336.66,
+      1865.08
+    ],
+    [
+      94.25,
+      1865.08
+    ]
+  ],
+  "features": [
+    {"id": "room-01", "kind": "room", "name": "B-219 Meeting Area", "points": [[117.82, 173.45], [1304.53, 173.45], [1304.53, 1826.53], [612.64, 1826.53], [612.64, 1349.02], [117.82, 1349.02]], "origin": "corrected", "verified": false},
+    {"id": "room-02", "kind": "room", "name": "Work Area", "points": [[177.79, 1391.85], [569.8, 1391.85], [569.8, 1805.12], [177.79, 1805.12]], "origin": "corrected", "verified": false},
+    {"id": "wall-01-1", "kind": "wall", "name": "East wall", "points": [[1336.66, 141.33], [1336.66, 1865.08]], "origin": "corrected", "verified": false},
+    {"id": "wall-02-1", "kind": "wall", "name": "South wall", "points": [[94.25, 1865.08], [1336.66, 1865.08]], "origin": "corrected", "verified": false},
+    {"id": "door-wall-01", "kind": "wall", "name": "West entrance wall", "points": [[94.25, 141.33], [94.25, 1366.15]], "origin": "corrected", "verified": false},
+    {"id": "door-01", "kind": "door", "name": "West entrance", "points": [[94.25, 310.49], [94.25, 490.36]], "origin": "corrected", "verified": false, "wallId": "door-wall-01"},
+    {"id": "door-wall-02", "kind": "wall", "name": "North entrance wall", "points": [[94.25, 141.33], [1336.66, 141.33]], "origin": "corrected", "verified": false},
+    {"id": "door-02", "kind": "door", "name": "North entrance", "points": [[1103.18, 141.33], [1263.83, 141.33]], "origin": "corrected", "verified": false, "wallId": "door-wall-02"},
+    {"id": "door-wall-03", "kind": "wall", "name": "Work area door wall", "points": [[177.79, 1366.15], [593.36, 1366.15]], "origin": "corrected", "verified": false},
+    {"id": "door-03", "kind": "door", "name": "Work area door", "points": [[471.26, 1366.15], [578.36, 1366.15]], "origin": "corrected", "verified": false, "wallId": "door-wall-03"},
+    {"id": "furniture-01", "kind": "obstacle", "name": "Reception Table", "points": [[126.38, 593.14], [421.99, 593.14], [421.99, 674.51], [126.38, 674.51]], "origin": "corrected", "verified": false},
+    {"id": "furniture-02", "kind": "obstacle", "name": "Low Book Rack", "points": [[128.53, 173.45], [1068.9, 173.45], [1068.9, 235.54], [128.53, 235.54]], "origin": "corrected", "verified": false},
+    {"id": "furniture-03", "kind": "obstacle", "name": "Meeting Table 1", "points": [[651.2, 443.25], [674.76, 404.71], [730.45, 404.71], [754.02, 443.25], [754.02, 593.14], [730.45, 631.68], [674.76, 631.68], [651.2, 593.14]], "origin": "corrected", "verified": false},
+    {"id": "furniture-04", "kind": "obstacle", "name": "Meeting Table 2", "points": [[1021.78, 443.25], [1045.34, 404.71], [1101.03, 404.71], [1124.6, 443.25], [1124.6, 593.14], [1101.03, 631.68], [1045.34, 631.68], [1021.78, 593.14]], "origin": "corrected", "verified": false},
+    {"id": "furniture-05", "kind": "obstacle", "name": "Meeting Table 3", "points": [[289.18, 978.58], [312.75, 940.03], [368.44, 940.03], [392.0, 978.58], [392.0, 1128.47], [368.44, 1167.01], [312.75, 1167.01], [289.18, 1128.47]], "origin": "corrected", "verified": false},
+    {"id": "furniture-06", "kind": "obstacle", "name": "Meeting Table 4", "points": [[651.2, 978.58], [674.76, 940.03], [730.45, 940.03], [754.02, 978.58], [754.02, 1128.47], [730.45, 1167.01], [674.76, 1167.01], [651.2, 1128.47]], "origin": "corrected", "verified": false},
+    {"id": "furniture-07", "kind": "obstacle", "name": "Meeting Table 5", "points": [[1021.78, 978.58], [1045.34, 940.03], [1101.03, 940.03], [1124.6, 978.58], [1124.6, 1128.47], [1101.03, 1167.01], [1045.34, 1167.01], [1021.78, 1128.47]], "origin": "corrected", "verified": false},
+    {"id": "furniture-08", "kind": "obstacle", "name": "Meeting Table 6", "points": [[790.43, 1505.34], [813.99, 1466.79], [869.69, 1466.79], [893.25, 1505.34], [893.25, 1655.23], [869.69, 1693.77], [813.99, 1693.77], [790.43, 1655.23]], "origin": "corrected", "verified": false}
+  ]
+}
