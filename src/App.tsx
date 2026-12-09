@@ -1,4 +1,4 @@
-import { ArrowUpRight, Layers3, Maximize2, Moon, Route, ShieldAlert, Sun } from "lucide-react";
+import { ArrowUpRight, Maximize2, Moon, Route, ShieldAlert, Sun } from "lucide-react";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { analyzePlan, getEvacuation, getRoute, optimizePlan } from "./api/client";
 import { useMockExtraction } from "./api/extractPlan";
@@ -187,18 +187,23 @@ export default function App() {
       <header className={`top-bar${overview ? " landing-header" : ""}`}>
         <BrandHeading className="brand"><button type="button" aria-label="LUMIN overview"
           onClick={() => openSurface("landing")}>
-          <span className="brand-mark" aria-hidden="true"><Layers3 size={22} /></span>LUMIN
+          <span className="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 64 64" width="24" height="24" fill="none">
+              <path d="M12 46H20V25L32 16L44 25V46H52" stroke="#007B7F" strokeWidth="5.5" strokeLinecap="square" strokeLinejoin="miter" />
+              <path d="M22 52H28V31L32 28L36 31V52H42" stroke="#063B52" strokeWidth="5.5" strokeLinecap="square" strokeLinejoin="miter" />
+            </svg>
+          </span>LUMIN
         </button></BrandHeading>
         {overview ? <nav className="landing-nav" aria-label="Main navigation">
           <a href="#campus-preview">Try the preview</a>
           <a href="#how-it-works">How it works</a>
-          <button type="button" onClick={() => openDemo()}>Workspace</button>
         </nav> : <nav className="mode-nav" aria-label="Planning mode">
           {modes.map(({ id, label }) => <button key={id} type="button" aria-pressed={!overview && !importOpen && mode === id}
             onClick={() => openDemo(id)}>{label}</button>)}
           <button type="button" aria-pressed={importOpen} onClick={() => openSurface("import")}>Import plan</button>
         </nav>}
         <div className="top-actions">
+          {overview && <button className="landing-demo-btn" type="button" onClick={() => openDemo()}>Demo</button>}
           <button className="theme-toggle" type="button" aria-label="Dark mode" aria-pressed={dark}
             title={dark ? "Switch to light mode" : "Switch to dark mode"} onClick={() => {
               const next = !dark;

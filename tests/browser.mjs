@@ -123,9 +123,16 @@ try {
   assert.equal(await evaluate("!!document.querySelector('.cutaway-route')"), false);
   await size(390, 844);
   assert.ok(await evaluate("document.documentElement.scrollWidth <= innerWidth"), "landing page fits at 390px");
+  assert.ok(await evaluate("!!document.querySelector('.landing-demo-btn') && document.querySelector('.landing-demo-btn').getBoundingClientRect().width > 0"), "top-right Demo control visible on mobile");
   await shot("landing-mobile");
+  await size(320, 844);
+  assert.ok(await evaluate("document.documentElement.scrollWidth <= innerWidth"), "landing page fits at 320px");
   await size(1440, 900);
-  await click("Open the campus demo");
+  await click("Demo", ".landing-header");
+  assert.equal(await evaluate("location.hash"), "#workspace");
+  await click("LUMIN overview");
+  await visible(".overview h1", "Plan spaces more people can use.");
+  await click("Open workspace");
   assert.equal(await evaluate("location.hash"), "#workspace");
   console.log("PASS default landing, route preview, mobile layout and workspace entry");
   await visible(".route-summary", "No path fits").catch(async (error) => {
@@ -302,7 +309,7 @@ try {
   assert.equal(await evaluate("document.querySelector('.app-shell').dataset.theme"), "light");
   await click("LUMIN overview");
   await visible(".overview h1", "Plan spaces more people can use.");
-  await click("Open the campus demo");
+  await click("Open workspace");
   await visible(".map-header h2", "Ground floor");
   assert.deepEqual(errors, []);
   console.log("PASS import validation, scale, corrections, verification, responsive widths, themes and reduced motion");

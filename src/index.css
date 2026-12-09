@@ -1,18 +1,18 @@
 @import "tailwindcss";
 
 :root {
-  font-family: "Segoe UI", system-ui, sans-serif;
-  color: #213638;
-  background: #edf1ef;
+  font-family: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  color: #07222f;
+  background: #f7f8f7;
   font-synthesis: none;
-  --ink: #213638;
-  --muted: #516865;
-  --line: #dbe4e0;
-  --accent: #086b65;
-  --surface: #fff;
-  --mono: "Consolas", "SFMono-Regular", monospace;
+  --ink: #07222f;
+  --muted: #42606b;
+  --line: #d5dfe2;
+  --accent: #007b7f;
+  --surface: #ffffff;
+  --mono: "IBM Plex Mono", "Consolas", monospace;
 }
-body { margin: 0; min-width: 320px; }
+body { margin: 0; overflow-x: clip; }
 button { cursor: pointer; }
 button:disabled { cursor: default; opacity: .55; }
 :is(button, input, select, [tabindex]):focus-visible { outline: 2px solid #087b75; outline-offset: 3px; }
@@ -26,7 +26,7 @@ input { accent-color: var(--accent); }
 .brand { display: flex; align-items: center; gap: 10px; }
 .brand { margin: 0; font-size: 1.1rem; font-weight: 800; letter-spacing: .18em; }
 .brand button { display: flex; align-items: center; min-height: 44px; gap: 10px; }
-.brand-mark { display: grid; place-items: center; height: 36px; width: 36px; color: #baf0e6; background: #173f40; border-radius: 8px; }
+.brand-mark { display: grid; place-items: center; height: 38px; width: 38px; background: #ffffff; border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 1px 2px rgba(7, 34, 47, 0.06); }
 .mode-nav { display: flex; flex-wrap: wrap; gap: 2px; padding: 3px; background: #edf3f0; border: 1px solid #e2ebe6; border-radius: 8px; }
 .mode-nav button { min-height: 35px; padding: 0 12px; border-radius: 5px; color: #385450; font-size: .8rem; font-weight: 650; }
 .mode-nav button[aria-pressed="true"] { background: #fff; color: #075d58; box-shadow: 0 1px 3px #173d3826; }
@@ -236,14 +236,14 @@ input { accent-color: var(--accent); }
 
 .app-shell[data-theme="dark"] {
   color-scheme: dark;
-  --ink: #edf4f1;
-  --muted: #adc1bb;
-  --line: #3f5552;
-  --accent: #70dbc9;
-  --surface: #202e30;
-  --raised: #2a3d3e;
+  --ink: #eef5f6;
+  --muted: #9bb5bf;
+  --line: #1f3e4b;
+  --accent: #2dd4bf;
+  --surface: #0e242e;
+  --raised: #14323f;
   color: var(--ink);
-  background: #142122;
+  background: #08171f;
 }
 [data-theme="dark"] :is(.mode-nav, .api-badge, .profile-option:has(input:checked), .kpi, .compare-card, .route-icon,
   .directory-row:hover, .directory-row[aria-pressed="true"], .outline-button:hover, .outline-button[aria-pressed="true"],

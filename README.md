@@ -24,7 +24,7 @@ For separate terminals, run `npm.cmd run dev:frontend` and start `app.main:app` 
 
 Use `npm run build` for the TypeScript check and production bundle.
 
-LUMIN opens on the landing page. Try the walking and wheelchair preview there, then select **Open the campus demo** to enter the workspace. You can also open the workspace directly by adding `#workspace` to the local URL.
+LUMIN opens on the landing page. Try the walking and wheelchair preview there, then select **Open workspace** to enter the workspace. You can also open the workspace directly by adding `#workspace` to the local URL.
 
 ## Import and review a plan
 

@@ -39,12 +39,12 @@ export default function CampusCutaway({ route, blocked }: { route: Point[]; bloc
       </pattern>
     </defs>
     <rect x="15" y="15" width="730" height="450" fill={`url(#${grid})`} />
-    <polygon points={projected(perimeter, -.75)} fill="#0a1d1b" opacity=".6" transform="translate(0 8)" />
-    <polygon points={face(perimeter[1], perimeter[2], 0, -.55)} fill="#4f7167" />
-    <polygon points={face(perimeter[2], perimeter[3], 0, -.55)} fill="#34584e" />
-    <polygon points={projected(perimeter)} fill="#c8d5c6" stroke="#75988b" />
+    <polygon points={projected(perimeter, -.75)} fill="#041218" opacity=".65" transform="translate(0 8)" />
+    <polygon points={face(perimeter[1], perimeter[2], 0, -.55)} fill="#2e5a68" />
+    <polygon points={face(perimeter[2], perimeter[3], 0, -.55)} fill="#1a404d" />
+    <polygon points={projected(perimeter)} fill="#cbdadd" stroke="#5b8491" />
     {samplePlan.roomDirectory.map((room, index) => <polygon key={room.id} points={projected(room.bounds)}
-      fill={blocked && room.id === "R03" ? "#dbac8c" : index % 2 ? "#abc7b8" : "#c5daca"} stroke="#709488" strokeWidth="1" />)}
+      fill={blocked && room.id === "R03" ? "#e5a98b" : index % 2 ? "#a8c7cf" : "#c5dde2"} stroke="#5b8491" strokeWidth="1" />)}
     {samplePlan.desks.map(({ id, point: [x, y] }) => <Block key={id} height={.48} color="#edf0d9"
       points={[[x - .43, y - .23], [x + .43, y - .23], [x + .43, y + .23], [x - .43, y + .23]]} />)}
     {samplePlan.obstacles.map(({ id, footprint }) => <Block key={id} height={.42} color="#a39367" points={footprint} />)}
@@ -60,13 +60,13 @@ export default function CampusCutaway({ route, blocked }: { route: Point[]; bloc
       </g>;
     })}
     {!!route.length && <g fill="none" strokeLinejoin="round" strokeLinecap="round">
-      <polyline points={projected(route, .28)} stroke="#18332e" strokeWidth="8" />
-      <polyline className="cutaway-route" pathLength="1" points={projected(route, .28)} stroke="#dcfa86" strokeWidth="4" />
+      <polyline points={projected(route, .28)} stroke="#06222e" strokeWidth="8" />
+      <polyline className="cutaway-route" pathLength="1" points={projected(route, .28)} stroke="#c8f169" strokeWidth="4" />
     </g>}
-    <circle cx={startX} cy={startY} r="6" fill="#e1f69e" stroke="#173b32" strokeWidth="2" />
-    <path d={`M${targetX} ${targetY}v-35h14`} fill="none" stroke="#eaf3dd" strokeWidth="1.2" />
-    <circle cx={targetX} cy={targetY} r="6" fill={blocked ? "#efb38b" : "#dcfa86"} stroke="#173b32" strokeWidth="2" />
-    <rect x={targetX + 14} y={targetY - 48} width="89" height="26" rx="4" fill="#14352f" stroke="#94b1a3" strokeWidth="1" />
+    <circle cx={startX} cy={startY} r="6" fill="#c8f169" stroke="#06222e" strokeWidth="2" />
+    <path d={`M${targetX} ${targetY}v-35h14`} fill="none" stroke="#e6f2f5" strokeWidth="1.2" />
+    <circle cx={targetX} cy={targetY} r="6" fill={blocked ? "#efb38b" : "#c8f169"} stroke="#06222e" strokeWidth="2" />
+    <rect x={targetX + 14} y={targetY - 48} width="89" height="26" rx="4" fill="#06222e" stroke="#6c99a6" strokeWidth="1" />
     <text x={targetX + 58.5} y={targetY - 30} textAnchor="middle" fill="#f3f6e8" fontSize="13" fontWeight="650">Lab 204</text>
   </svg>;
 }
