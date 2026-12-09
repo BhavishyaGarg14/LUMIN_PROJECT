@@ -1,52 +1,133 @@
 # LUMIN
 
-LUMIN is a floor plan review and accessibility planning workspace. The fictional 16 × 12 m campus demo compares mobility routes, exit availability and layout changes. **Planning Aid Only — Not Certified Safety Guidance.**
+**Interactive 2D/3D floor plan review, accessibility routing, and evacuation planning workspace.**
 
-## Standalone hackathon demo
+![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white)
+![Vite](https://img.shields.io/badge/Vite-646CFF?style=flat-square&logo=vite&logoColor=white)
+![Python](https://img.shields.io/badge/Python-3.12%20%7C%203.13-3776AB?style=flat-square&logo=python&logoColor=white)
+![OpenCV](https://img.shields.io/badge/OpenCV-5C3EE8?style=flat-square&logo=opencv&logoColor=white)
+![WebGL](https://img.shields.io/badge/3D-WebGL-990000?style=flat-square&logo=webgl&logoColor=white)
 
-Open **LUMIN-explorer.html** from the release in Edge or Chrome. All five plans, their geometry and the 3D renderer are embedded. The viewer opens on the IIIT Delhi traced reference. Select a room from the list, rotate the cutaway or switch to 2D to compare it with the source drawing. Edits last for the current view and reset when a plan is reopened.
+> [!IMPORTANT]
+> **Planning Aid Only — Not Certified Safety Guidance.**
+> LUMIN is a design review and accessibility simulation prototype. Always verify clearances, egress paths, and life-safety compliance with certified architects and local building codes.
 
-Use the local app below to extract a new image. On arbitrary uploads, enclosed spaces receive editable numbered labels. The four synthetic demo sheets have reviewed names. To rebuild the portable file after changing the frontend or extractor, run `node scripts/portable.mjs` from the project root.
+---
 
-## Run locally
+## Key Features
 
-From the repository root, install the frontend and Python dependencies once. Use Python 3.12 or 3.13 for a fresh setup.
+* **Synchronized 2D & 3D Workspace:** Inspect plans in 2D or orbit a live 3D cutaway with synchronized room selection, calibrated measurements, and automatic 2D fallback if WebGL is unavailable.
+* **Clearance-Aware Mobility Routing:** Compare walking and manual wheelchair paths across a 0.2 m routing grid to surface doorway and corridor bottlenecks.
+* **Evacuation & Exit Failure Simulation:** Toggle exits offline in Admin Mode to test rerouting behavior and identify unreachable zones.
+* **Redesign Optimizer:** Allocate an effort budget to generate and preview targeted layout modifications (such as doorway widening) that maximize accessibility coverage.
+* **Floor Plan Import & OpenCV Extraction:** Upload PNG, JPEG, or WebP floor plans for automated wall detection, reference-wall scale calibration, and manual coordinate verification.
+* **Zero-Install Portable Build:** Ships as a single self-contained HTML file (`LUMIN-explorer.html`) with five embedded plans and the full 3D viewer.
+
+---
+
+## Try It Immediately (Standalone Demo)
+
+No setup or backend required:
+
+1. Download and open **`LUMIN-explorer.html`** from the release in **Edge** or **Chrome**.
+2. The viewer launches on the traced **IIIT Delhi Lecture Hall Complex** reference plan, with four additional synthetic demo plans embedded.
+3. Pick a room from the directory, rotate the 3D cutaway, or toggle **2D** to compare against the source drawing.
+
+*Edits in the standalone viewer persist for the current view and reset when a plan is reopened. To upload and extract custom floor plan images, use the local app below.*
+
+To rebuild the standalone bundle after frontend or extractor changes:
 
 ```powershell
+node scripts/portable.mjs
+```
+
+---
+
+## 2-Minute Demo Walkthrough
+
+Follow this sequence on the fictional **16 × 12 m campus demo** to see the full workflow:
+
+1. **Accessibility Bottleneck (Mobility):** Start on the **Manual Wheelchair** profile and select **Lab 204** to highlight the **0.70 m** doorway bottleneck. Switch to **Walking** to watch the route appear, then switch back to **Manual Wheelchair**.
+2. **Exit Failure Stress-Test (Evacuation):** Switch to **Evacuation** and enable **Admin Mode**. Disable **E01** to observe automatic rerouting to **E02**, then disable **E02** to trigger the explicit unreachable failure state. Restore both exits.
+3. **Budgeted Fix Preview (Redesign Optimizer):** Open **Redesign Optimizer**, set the effort budget to **5**, and run the accessibility-first analysis. Coverage jumps from **60% → 90%** with two widened doors highlighted in preview. Apply the proposal, then restore the original layout.
+
+---
+
+## Run Locally
+
+### Prerequisites
+* **Node.js 22+**
+* **Python 3.12 or 3.13**
+* **Windows PowerShell** (commands below)
+
+### 1. Clone and install dependencies (one-time)
+
+```powershell
+git clone [https://github.com/BhavishyaGarg14/LUMIN_PROJECT.git](https://github.com/BhavishyaGarg14/LUMIN_PROJECT.git)
+cd LUMIN_PROJECT
+
 npm.cmd install
 python -m venv backend\.venv
 .\backend\.venv\Scripts\python.exe -m pip install -r backend\requirements-test.txt
 ```
 
-Start the frontend and OpenCV service together:
+### 2. Start the frontend and OpenCV service
 
 ```powershell
 npm.cmd run dev
 ```
 
-The launcher waits for the extraction service to report its OpenCV version. The browser sends `/extract` to Vite, which proxies to Python. The campus simulator calls four same-origin `/api` routes served by the Vite server. Vite preview also exposes those routes. A static deployment needs a server to host the routes and proxy extraction.
+The launcher waits for the Python extraction service to report its OpenCV version, then starts Vite. LUMIN opens on the landing page—try the walking/wheelchair preview and click **Open the campus demo** (or append `#workspace` to the local URL to jump straight into the workspace).
 
-For separate terminals, run `npm.cmd run dev:frontend` and start `app.main:app` through Uvicorn from `backend` on port 8000. To use fixture extraction on purpose, set `$env:VITE_LUMIN_MOCK_EXTRACTION = '1'` before running `dev:frontend` or building the frontend.
+<details>
+<summary><strong>Advanced run modes (separate terminals, mock extraction, production build)</strong></summary>
 
-Use `npm run build` for the TypeScript check and production bundle.
+* **Separate terminals:**
+  Run `npm.cmd run dev:frontend` in one terminal, and start the FastAPI/Uvicorn app (`app.main:app`) on port `8000` from the `backend` directory in a second terminal.
+* **Mock extraction mode (no OpenCV backend):**
+  ```powershell
+  $env:VITE_LUMIN_MOCK_EXTRACTION = '1'
+  npm.cmd run dev:frontend
+  ```
+* **TypeScript check & production build:**
+  ```powershell
+  npm run build
+  ```
 
-LUMIN opens on the landing page. Try the walking and wheelchair preview there, then select **Open the campus demo** to enter the workspace. You can also open the workspace directly by adding `#workspace` to the local URL.
+> **Routing & Deployment Note:** The browser sends `/extract` to Vite (proxied to Python) and calls four same-origin `/api` routes served by Vite dev/preview. A static deployment requires a server to host `/api` routes and proxy `/extract`.
 
-## Import and review a plan
+</details>
 
-Open **Import plan** and choose a PNG, JPEG or WebP file. The extraction service overlays wall candidates on the image for review. The demo picker includes four synthetic layouts and the [IIIT Delhi Lecture Hall Complex second-floor reference drawing](https://www.iiitd.ac.in/sites/default/files/docs/tenders/2025/HVAC%20WORKS%20FOR%202ND%20AND%203RD%20FLOOR%20OF%20LHC%20FOR%20PLACEMENT%20INTERVIEW%20ROOMS.pdf#page=54). The IIIT Delhi crop includes a traced cutaway with named rooms, visible door openings and curved walls. The server recognizes matching PNG and recompressed WebP copies. Other images use OpenCV wall detection. In 3D, select a room label to inspect it. Choose a reference wall and enter its known length to set scale. Select a feature to edit its pixel coordinates and mark it verified. The image and edits stay in browser memory for the current page. Select **LUMIN** in the header to open the product overview.
+---
 
-Use the moon or sun button in the header to switch between light and dark modes. The preference is saved in this browser. Both modes keep a light drawing surface for the plan.
+## Importing & Reviewing Floor Plans
 
-The [backend integration guide](BACKEND_INTEGRATION.md) covers the proposed OpenCV response, simulation inputs and integration steps.
+Open **Import plan** and select a **PNG, JPEG, or WebP** file—or pick one of the built-in presets (four synthetic layouts plus the [IIIT Delhi LHC 2nd-floor reference drawing](https://www.iiitd.ac.in/sites/default/files/docs/tenders/2025/HVAC%20WORKS%20FOR%202ND%20AND%203RD%20FLOOR%20OF%20LHC%20FOR%20PLACEMENT%20INTERVIEW%20ROOMS.pdf#page=54)).
 
-The fixture uses a clearance-aware 0.2 m routing grid. The optimizer compares reachable checkpoints across six room destinations, three desk approaches, and one corridor junction. The room KPI counts only the six rooms. Effort units are relative mock costs.
+* **Wall Detection:** The IIIT Delhi reference loads a traced cutaway with named rooms, door openings, and curved walls (matching PNG and recompressed WebP copies are automatically recognized). Arbitrary uploads run through OpenCV wall detection and assign editable numbered labels to enclosed spaces.
+* **Calibration & Verification:** Select a reference wall and enter its real-world length to calibrate scale in metres. Click any detected feature to adjust pixel coordinates and mark it verified. All imported images and edits stay in browser memory for the current session.
+* **Theme:** Toggle light/dark mode via the header sun/moon button (saved in browser storage). Both themes keep a light drawing canvas for blueprint readability.
 
-## 2D and 3D views
+### Simulation Model & Backend Docs
+* **Grid & Checkpoints:** Uses a clearance-aware **0.2 m** routing grid across 10 checkpoints (6 room destinations, 3 desk approaches, and 1 corridor junction). The room KPI counts the 6 rooms; effort units represent relative mock costs.
+* **API Contract:** See [`BACKEND_INTEGRATION.md`](BACKEND_INTEGRATION.md) for the OpenCV extraction schema, simulation payloads, and integration steps.
 
-In **2D**, drag to pan, zoom with the wheel or controls, and double-click a campus room to focus. To measure, choose the ruler and pick two points on the drawing or use Tab and Enter on two map labels. Calibrated plans report metres. In **3D**, drag to orbit, right-drag to pan, switch between perspective and top-down cameras, or change the wall height. Selection stays synchronized across both views. The 3D scene loads on demand and falls back to the 2D drawing if WebGL is unavailable.
+---
 
-## Run checks
+## Workspace Controls
+
+| View | Interaction | Action |
+| :--- | :--- | :--- |
+| **2D Plan** | Drag / Scroll wheel | Pan and zoom the drawing |
+| **2D Plan** | Double-click room | Focus camera on that campus room |
+| **2D Plan** | Ruler tool (`Click` × 2 or `Tab` + `Enter` on labels) | Measure distance (in metres when calibrated) |
+| **3D Cutaway** | Left-drag / Right-drag | Orbit camera / Pan scene |
+| **3D Cutaway** | Camera & Wall controls | Switch perspective vs. top-down view or adjust wall height |
+| **Both** | Click room label | Synchronized selection across 2D and 3D views |
+
+---
+
+## Running Checks & Tests
 
 ```powershell
 node --test tests/import.test.mjs tests/liveExtractor.test.mjs
@@ -54,29 +135,8 @@ node tests/browser.mjs
 npm run build
 ```
 
-The browser runner uses Node.js 22+ and installed Chromium and starts its own localhost Vite server. Set `LUMIN_CHROME` if Chromium is installed in a custom location and `LUMIN_SCREENSHOTS` to save screenshots. It uses a fresh browser profile and a generated floor plan. Start the backend before running the browser checks in live mode.
-
-## Frontend schedule for a 12-hour hackathon
-
-| Time | Frontend deliverable | Done when |
-| --- | --- | --- |
-| 0–1 h | Agree on the API contract, fixture, and verified demo sequence with the backend owner | Both sides use the same payload examples, revision handling, and empty states |
-| 1–3 h | Build the map, room directory, and first route | Lab 204 updates when switching from wheelchair to walking |
-| 3–5 h | Finish admin and evacuation interactions | Disabling E01 reroutes to E02. Disabling E02 shows an explicit unreachable state |
-| 5–7 h | Wire the effort budget, candidate fixes, and layout preview | A five-unit accessibility run moves from 60% to 90%, with two widened doors visible in preview |
-| 7–9 h | Refine hierarchy, map annotation, and feedback | The map remains dominant and the full flow is readable at presentation size and on a narrow viewport |
-| 9–10 h | Integrate or stabilize the demo path | Verify all four live requests if the backend is available. Keep the mock build ready for the demo |
-| 10–12 h | Rehearse, fix usability issues, and freeze | Check keyboard focus, empty and unverified states, console errors, and the demo from a cold start |
-
-## Judge demo
-
-1. Start on the manual wheelchair profile. Select **Lab 204**, point out the **0.70 m** opening, then switch to walking to show the route appear. Return to manual wheelchair.
-2. Switch to **Evacuation** and enable Admin Mode. Disable **E01** to reroute to **E02**. Disable **E02** to show the failure state. Restore both exits.
-3. Switch to **Redesign Optimizer**, set the budget to **5**, and run the accessibility-first analysis. Show **60% → 90%** and preview the widened doors. Apply the proposal, then restore the original layout.
-
-## ECC skill sequence
-
-- **contract-first** for coordinating request and response shapes with the backend owner.
-- **design-system** for map colors, typography, hierarchy, and a visual consistency pass.
-- **accessibility** for keyboard interaction, readable status patterns, focus, and reduced motion.
-- **browser-qa** for the demo path, console errors, and desktop and mobile checks.
+* `tests/browser.mjs` requires **Node.js 22+** and an installed **Chromium** browser; it spins up its own localhost Vite server with a fresh profile and a generated floor plan.
+* Start the Python backend before running browser checks in live mode.
+* Optional environment variables:
+  * `LUMIN_CHROME` — Custom path to your Chromium executable.
+  * `LUMIN_SCREENSHOTS` — Output directory for saving test screenshots.
