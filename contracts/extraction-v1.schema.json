@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "LUMIN proposed extraction response v1",
+  "type": "object",
+  "required": ["schemaVersion", "image", "metresPerPixel", "features"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "image": {
+      "type": "object",
+      "required": ["width", "height"],
+      "properties": {
+        "width": { "type": "integer", "minimum": 1 },
+        "height": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "metresPerPixel": {
+      "anyOf": [{ "type": "null" }, { "type": "number", "exclusiveMinimum": 0 }]
+    },
+    "features": {
+      "type": "array",
+      "maxItems": 2000,
+      "items": {
+        "type": "object",
+        "required": ["id", "kind", "points", "origin", "verified"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "kind": { "enum": ["wall", "door", "room", "obstacle"] },
+          "origin": { "enum": ["detected", "inferred", "corrected"] },
+          "verified": { "type": "boolean" },
+          "name": { "type": "string" },
+          "wallId": { "type": "string" },
+          "points": { "type": "array", "maxItems": 256, "items": { "$ref": "#/$defs/point" } }
+        },
+        "allOf": [
+          {
+            "if": { "properties": { "kind": { "enum": ["wall", "door"] } } },
+            "then": { "properties": { "points": { "minItems": 2, "maxItems": 2 } } },
+            "else": { "properties": { "points": { "minItems": 3 } } }
+          },
+          {
+            "if": { "properties": { "kind": { "const": "door" } } },
+            "then": { "required": ["wallId"] }
+          }
+        ]
+      }
+    }
+  },
+  "$defs": {
+    "point": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number", "minimum": 0 } }
+  }
+}
