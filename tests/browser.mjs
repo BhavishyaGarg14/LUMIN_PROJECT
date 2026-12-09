@@ -267,9 +267,32 @@ try {
       await shot("import-mobile");
     }
   }
+  const demoChooser = ".import-source select";
+  await size(1440, 900);
+  for (const [plan, room] of [
+    ["06-iiitd-rd-b219.png", "B-219 Meeting Area"],
+    ["07-iiitd-lhc-third-floor.png", "Placement Officer"],
+    ["08-iiitd-lhc-second-floor-interior.png", "Main Lobby"],
+  ]) {
+    await setValue(demoChooser, plan);
+    await visible(".import-map .map-header", plan);
+    await visible(".import-map .plan-metadata", "Traced reference");
+    assert.ok(await evaluate("!!document.querySelector('.import-map .floor-svg image')"), plan);
+    await click("3D", ".import-map");
+    await click("Top down", ".volume-camera");
+    await until(() => evaluate(`(() => {
+      const label = ${findButton(room, ".volume-room-labels")};
+      if (!label || getComputedStyle(label).visibility !== 'visible') return false;
+      label.scrollIntoView({ block: 'nearest' });
+      const { x, y, width, height } = label.getBoundingClientRect();
+      return width > 0 && height > 0 && document.elementFromPoint(x + width / 2, y + height / 2) === label;
+    })()`), `selectable room label for ${room}`);
+    await click(room, ".volume-room-labels");
+    await visible(".volume-caption", room);
+    await click("2D", ".import-map");
+  }
+  console.log("PASS three bundled IIIT Delhi traces render with selectable room labels");
   if (!mockExtraction) {
-    const demoChooser = ".import-source select";
-    assert.equal(await evaluate(`document.querySelector(${JSON.stringify(demoChooser)}).options.length`), 6);
     await setValue(demoChooser, "05-iiitd-lhc-second-floor.png");
     await visible(".import-map .map-header", "05-iiitd-lhc-second-floor.png");
     await visible(".import-source [role=status]", "Geometry ready");

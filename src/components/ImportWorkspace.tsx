@@ -16,6 +16,9 @@ const demos = [
   { file: "03-outpatient-clinic.png", name: "Outpatient clinic" },
   { file: "04-warehouse-dispatch.png", name: "Warehouse dispatch" },
   { file: "05-iiitd-lhc-second-floor.png", name: "IIIT Delhi LHC, second floor" },
+  { file: "06-iiitd-rd-b219.png", name: "IIIT Delhi R&D, B-219", traced: true },
+  { file: "07-iiitd-lhc-third-floor.png", name: "IIIT Delhi LHC, third-floor details", traced: true },
+  { file: "08-iiitd-lhc-second-floor-interior.png", name: "IIIT Delhi LHC, second-floor interior", traced: true },
 ];
 const names = { detected: "Detected", inferred: "Inferred", corrected: "Manually corrected" };
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : "Could not open the plan.";
@@ -49,6 +52,7 @@ export default function ImportWorkspace() {
     setError("");
     setFeedback("");
     try {
+      const demo = demos.find(({ file }) => file === input);
       let file: File;
       if (typeof input === "string") {
         const response = await fetch(`${import.meta.env.BASE_URL}demo-plans/${input}`, { signal: controller.signal });
@@ -59,7 +63,12 @@ export default function ImportWorkspace() {
       }
       controller.signal.throwIfAborted();
       url = URL.createObjectURL(file);
-      const result = await extractPlan(file, url, controller.signal);
+      const result = await extractPlan(file, url, controller.signal, demo?.traced ? async (_file, _image, signal) => {
+        const trace = demo.file.replace(/\.png$/, ".json");
+        const response = await fetch(`${import.meta.env.BASE_URL}demo-plans/${trace}`, { signal });
+        if (!response.ok) throw new Error("Could not load the traced geometry for this demo plan.");
+        return response.json();
+      } : undefined);
       if (objectUrl.current) URL.revokeObjectURL(objectUrl.current);
       objectUrl.current = url;
       setSource({ name: file.name, url });
