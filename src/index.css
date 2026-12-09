@@ -119,12 +119,18 @@ input { accent-color: var(--accent); }
 .volume-room-leader { position: absolute; visibility: hidden; border-left: 1px solid #416a61; }
 .volume-room-labels button {
   position: absolute; visibility: hidden; transform: translate(-50%, -50%);
-  padding: 2px 5px; border: 1px solid #76948b; border-radius: 4px;
-  background: #f7fcfa; color: #163c34; font-size: clamp(.56rem, 1.1vw, .72rem);
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 3px 7px; border: 1px solid #6b8d83; border-radius: 5px;
+  background: rgba(248, 253, 251, 0.96); color: #163c34; font-size: clamp(.6rem, 1.1vw, .74rem);
   line-height: 1.2; font-weight: 700; text-align: center; white-space: nowrap; z-index: 1;
+  box-shadow: 0 2px 6px rgba(17, 45, 40, 0.14);
   pointer-events: auto; cursor: pointer;
 }
-.volume-room-labels button[aria-pressed="true"] { background: #174f45; color: #fff; z-index: 2; }
+.volume-room-dot { width: 7px; height: 7px; border-radius: 50%; flex: 0 0 auto; background: #956018; }
+.volume-room-labels button[data-status="reachable"] .volume-room-dot { background: #0d857b; }
+.volume-room-labels button[data-status="unreachable"] .volume-room-dot { background: #b83b4a; }
+.volume-room-labels button[aria-pressed="true"] { background: #174f45; color: #fff; border-color: #0e3830; z-index: 2; }
+.volume-room-labels button[aria-pressed="true"] .volume-room-dot { outline: 1px solid #fff; }
 .volume-caption {
   position: absolute; top: 17px; right: 15px; display: grid; gap: 2px; text-align: right; color: var(--muted);
   font-size: .72rem; pointer-events: none;
@@ -305,3 +311,32 @@ input { accent-color: var(--accent); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+.import-room-list { margin: 1rem 0; }
+.import-room-list h3 { font-size: .88rem; margin: 0 0 .45rem; }
+.import-room-list div { display: flex; flex-wrap: wrap; gap: .35rem; }
+.import-room-list button { display: inline-flex; align-items: center; gap: .35rem; padding: .3rem .55rem; border: 1px solid var(--line); border-radius: .4rem; font-size: .78rem; }
+.import-room-list button[aria-pressed="true"] { background: #174f45; color: white; }
+.import-room-list button[aria-pressed="true"] .room-pill { color: #d8f5ee; }
+.room-pill { font-size: .66rem; font-weight: 750; }
+.preview-toggle { display: flex; align-items: center; gap: 7px; font-size: .76rem; font-weight: 700; cursor: pointer; margin-bottom: 4px; }
+.estimated-note { margin-top: 4px; padding: 6px 8px; border-radius: 5px; background: #fff6e6; border: 1px solid #ecd3a5; color: #694319; }
+[data-theme="dark"] .estimated-note { background: #332a18; border-color: #6b5227; color: #f3d69b; }
+.import-kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; margin: 10px 0 4px; }
+.import-kpis > div { padding: 7px 8px; border: 1px solid var(--line); border-radius: 5px; background: #f7faf8; }
+[data-theme="dark"] .import-kpis > div { background: var(--raised); }
+.import-kpis dt { font-size: .67rem; font-weight: 700; color: var(--muted); }
+.import-kpis dd { margin: 2px 0 0; font: 750 .92rem var(--mono); color: var(--accent); }
+.import-kpis dd small { font-size: .72em; color: var(--muted); }
+.door-clearance-list { margin-top: 12px; }
+.door-clearance-list h3 { margin: 0 0 6px; font-size: .74rem; font-weight: 750; }
+.door-clearance-list h3 small { color: var(--muted); font-weight: 600; }
+.door-clearance-list ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 4px; max-height: 150px; overflow-y: auto; }
+.door-clearance-list button { display: flex; justify-content: space-between; align-items: center; width: 100%; padding: 5px 8px; border: 1px solid var(--line); border-radius: 5px; font-size: .71rem; font-family: var(--mono); }
+.door-clearance-list button.is-narrow { border-color: #d9958d; background: #fdf0ef; color: #9c3128; font-weight: 750; }
+[data-theme="dark"] .door-clearance-list button.is-narrow { border-color: #7b3932; background: #39201e; color: #ffc1bd; }
+.door-clearance-list button.is-clear { color: var(--ink); }
+.review-batch { display: grid; gap: 4px; margin-top: 8px; }
+.switch-plan-btn { margin-left: 6px; padding: 2px 8px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface); color: var(--accent); font-size: .68rem; font-weight: 700; }
+.switch-plan-btn:hover { background: #e8f3ef; }
+[data-theme="dark"] .switch-plan-btn:hover { background: var(--raised); }

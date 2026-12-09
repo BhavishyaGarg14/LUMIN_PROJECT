@@ -8,7 +8,7 @@ const routes = {
   "/api/optimize": optimizePlan,
 } as const;
 
-const maxRequestBytes = 256 * 1024;
+const maxRequestBytes = 4 * 1024 * 1024;
 
 type Request = AsyncIterable<Uint8Array> & { url?: string; method?: string };
 

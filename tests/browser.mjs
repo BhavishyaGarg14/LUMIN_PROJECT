@@ -109,8 +109,32 @@ try {
   await send("Runtime.enable");
   await send("Page.enable");
   await size(1440, 900);
-  const navigation = await send("Page.navigate", { url });
-  assert.equal(navigation.errorText, undefined, `Navigation failed for ${url}`);
+  if (url.startsWith("file:")) {
+    const { frameTree } = await send("Page.getFrameTree");
+    await send("Page.setDocumentContent", { frameId: frameTree.frame.id, html: await readFile(new URL(url), "utf8") });
+  } else {
+    const navigation = await send("Page.navigate", { url });
+    assert.equal(navigation.errorText, undefined, `Navigation failed for ${url}`);
+  }
+  if (url.startsWith("file:")) {
+    await visible(".volume-caption", "Lecture Room 03");
+    await until(() => evaluate("!!document.querySelector('.volumetric-canvas canvas')"), "3D canvas");
+    await click("Lecture Room 02", ".import-room-list");
+    await visible(".volume-caption", "Lecture Room 02");
+    await click("Top down");
+    assert.ok(await evaluate("document.querySelector('[aria-label=\"Rotate right\"]').disabled"));
+    await click("Perspective");
+    await click("Rotate right");
+    await shot("campus-portable");
+    await setValue(".import-source select", "04-warehouse-dispatch.png");
+    await visible(".volume-caption", "Open Storage / Loading Bays");
+    await click("Office", ".import-room-list");
+    await visible(".volume-caption", "Office");
+    await click("2D", ".import-map");
+    await visible(".floor-svg", "Office");
+    assert.deepEqual(errors, []);
+    console.log("PASS standalone campus 3D, camera controls, room selection, demo switching and 2D overlay");
+  } else {
   await visible(".overview h1", "Plan spaces more people can use.").catch(async (error) => {
     console.error(await evaluate("document.body?.innerText.slice(0, 500)"), errors);
     throw error;
@@ -237,7 +261,7 @@ try {
   if (mockExtraction) await setValue(".import-inspector select", reviewFeature);
   await visible(".import-inspector", mockExtraction ? "Inferred" : "Detected");
   if (!mockExtraction) {
-    assert.equal(await evaluate("document.querySelector('.import-inspector select').options.length"), 4);
+    assert.equal(await evaluate("document.querySelectorAll('.import-inspector option[value^=wall-]').length"), 4);
     assert.ok(await evaluate("!!document.querySelector('.import-map .floor-svg image')"), "source image overlay");
     assert.ok(await evaluate("Math.abs(Number(document.querySelector('input[name=x0]').value) - 120) < 5"),
       "detected wall aligns with the fixture");
@@ -261,6 +285,16 @@ try {
     }
   }
   if (!mockExtraction) {
+    await size(1440, 900);
+    await click("3D", ".import-map");
+    await click("Room 1", ".volume-room-labels");
+    await setValue("input[name=roomName]", "Design studio");
+    await click("Save correction");
+    await visible(".volume-caption", "Design studio");
+    await click("Mark verified");
+    await visible(".import-inspector", "Verified by reviewer");
+    await click("2D", ".import-map");
+    await visible(".import-map .floor-svg", "Design studio");
     const demoChooser = ".import-source select";
     assert.equal(await evaluate(`document.querySelector(${JSON.stringify(demoChooser)}).options.length`), 6);
     await setValue(demoChooser, "05-iiitd-lhc-second-floor.png");
@@ -307,6 +341,7 @@ try {
   assert.deepEqual(errors, []);
   console.log("PASS import validation, scale, corrections, verification, responsive widths, themes and reduced motion");
   console.log("PASS no uncaught page exceptions or console errors");
+  }
 } finally {
   ws?.close();
   await server?.close();

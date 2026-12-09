@@ -160,9 +160,9 @@ export default function ControlPanel({
           {geometry.exits.map((exit) => <button type="button" key={exit.id} className="outline-button" onClick={() => onToggleExit(exit.id)}>
             {exit.enabled ? "Disable" : "Enable"} {exit.id}<span>{exit.enabled ? "Enabled" : "Disabled"}</span>
           </button>)}
-          <button type="button" className="outline-button" onClick={() => onToggleObstacle("O01")}>
+          {geometry.obstacles.some(({ id }) => id === "O01") && <button type="button" className="outline-button" onClick={() => onToggleObstacle("O01")}>
             {obstacleBlocking ? "Clear corridor blockage" : "Drop corridor blockage"}
-          </button>
+          </button>}
         </div>
       </section>}
       {optimizer && <section className="panel-section optimizer">
@@ -192,7 +192,7 @@ export default function ControlPanel({
         </button>
         {optimizer.canRestore && <button type="button" className="outline-button" onClick={optimizer.onRestore}>Restore original layout</button>}
         {result && <div className="compare-card" aria-live="polite">
-          <h3>Before vs. After · Demo</h3>
+          <h3>Before vs. After</h3>
           <table><thead><tr><th scope="col">Metric</th><th scope="col">Before</th><th scope="col">After</th></tr></thead>
             <tbody>
               <tr><th scope="row">Reachability</th><td>{result.before.reachabilityPercent == null ? "—" : `${result.before.reachabilityPercent}%`}</td>
@@ -201,7 +201,7 @@ export default function ControlPanel({
               <tr><th scope="row">Nearest exit</th><td>{formattedDistance(result.before.nearestExitDistanceMetres)}</td><td>{formattedDistance(result.after.nearestExitDistanceMetres)}</td></tr>
             </tbody>
           </table>
-          <p className="muted-text">Reachability covers rooms, desk approaches and the east corridor junction.</p>
+          <p className="muted-text">{geometry.desks.length ? "Reachability covers rooms, desk approaches and corridor checkpoints." : "Reachability covers all detected rooms and checkpoints."}</p>
           {result.selectedChanges.length ? <>
             <p className="effort-used">{result.effortUsed} effort units used</p>
             <ul className="fix-results">{result.selectedChanges.map((change) => <li key={change.id}>{change.label}</li>)}</ul>

@@ -18,6 +18,11 @@ FLOOR = [
 # wall face or the centre of a paired stroke. Gaps remain where the drawing opens.
 WALLS = [
     ("North enclosure", [(64, 130), (1263, 130), (1263, 201), (1298, 201)]),
+    ("Room 208 south partition", [(63, 484), (127, 484)]),
+    ("Room 216 north partition", [(63, 582), (124, 582)]),
+    ("West stair shaft", [(439, 142), (439, 284), (489, 284)]),
+    ("East stair shaft", [(1044, 377), (1044, 411), (1206, 411)]),
+    ("East void", [(1264, 295), (1297, 295), (1297, 377), (1264, 377)]),
     ("West passage", [(181, 130), (181, 248)]),
     ("West passage, middle", [(181, 286), (181, 487)]),
     ("West passage, lower", [(181, 561), (181, 804)]),

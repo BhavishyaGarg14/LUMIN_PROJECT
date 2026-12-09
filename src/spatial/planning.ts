@@ -49,7 +49,7 @@ function validate({ geometry, mobilityProfile, originId }: AnalyzeRequest): Spat
   if (!Object.hasOwn(MOBILITY_PROFILES, mobilityProfile) || !destination(geometry, originId)
     || geometry.boundary.length < 3 || geometry.boundary.some((point) => !point.every(Number.isFinite))) return "invalid_input";
   const { left, top, right, bottom } = bounds(geometry.boundary);
-  if (right <= left || bottom <= top || (right - left + STEP) * (bottom - top + STEP) > 2_000) return "invalid_input";
+  if (right <= left || bottom <= top || (right - left + STEP) * (bottom - top + STEP) > 25_000) return "invalid_input";
   return geometry.scaleConfirmed && geometry.geometryConfirmed ? "reachable" : "unverified";
 }
 
@@ -63,10 +63,16 @@ function describe(status: SpatialStatus) {
 }
 
 // Spatial routing uses a clearance-aware, orthogonal grid in metres.
-function routingGrid(geometry: FloorPlanGeometry, diameter: number) {
+function gridStep(geometry: FloorPlanGeometry) {
   const { left, top, right, bottom } = bounds(geometry.boundary);
-  const width = Math.ceil((right - left) / STEP) + 1;
-  const height = Math.ceil((bottom - top) / STEP) + 1;
+  const area = Math.max(1, (right - left + STEP) * (bottom - top + STEP));
+  return area <= 2_000 ? STEP : Math.min(0.8, Math.round(Math.sqrt(area / 2_000) * STEP * 20) / 20);
+}
+
+function routingGrid(geometry: FloorPlanGeometry, diameter: number, step = gridStep(geometry)) {
+  const { left, top, right, bottom } = bounds(geometry.boundary);
+  const width = Math.ceil((right - left) / step) + 1;
+  const height = Math.ceil((bottom - top) / step) + 1;
   const walls = geometry.walls.flatMap((wall) => splitWall(wall, geometry));
   const edges = geometry.obstacles.flatMap(({ footprint }) =>
     footprint.map((point, index): [Point, Point] => [point, footprint[(index + 1) % footprint.length]]));
@@ -76,18 +82,18 @@ function routingGrid(geometry: FloorPlanGeometry, diameter: number) {
     && !geometry.obstacles.some(({ footprint }) => inside(point, footprint))
     && !edges.some(([a, b]) => segmentDistance(point, a, b) < radiusSquared - 1e-9);
 
-  const pointAt = (index: number): Point => [metres(left + index % width * STEP), metres(top + Math.floor(index / width) * STEP)];
+  const pointAt = (index: number): Point => [metres(left + index % width * step), metres(top + Math.floor(index / width) * step)];
   const open = new Uint8Array(width * height);
   const links = new Uint8Array(open.length);
   for (let index = 0; index < open.length; index++) open[index] = Number(clear(pointAt(index)));
   for (let index = 0; index < open.length; index++) {
     if (!open[index]) continue;
     const [x, y] = pointAt(index);
-    if (index % width < width - 1 && open[index + 1] && clear([x + STEP / 2, y])) {
+    if (index % width < width - 1 && open[index + 1] && clear([x + step / 2, y])) {
       links[index] |= 1;
       links[index + 1] |= 2;
     }
-    if (open[index + width] && clear([x, y + STEP / 2])) {
+    if (open[index + width] && clear([x, y + step / 2])) {
       links[index] |= 4;
       links[index + width] |= 8;
     }
@@ -95,8 +101,8 @@ function routingGrid(geometry: FloorPlanGeometry, diameter: number) {
 
   function node(point: Point) {
     if (!clear(point)) return -1;
-    const x = Math.round((point[0] - left) / STEP);
-    const y = Math.round((point[1] - top) / STEP);
+    const x = Math.round((point[0] - left) / step);
+    const y = Math.round((point[1] - top) / step);
     let best = -1;
     let nearest = Infinity;
     for (let row = Math.max(0, y - 1); row <= Math.min(height - 1, y + 1); row++) {
@@ -104,7 +110,7 @@ function routingGrid(geometry: FloorPlanGeometry, diameter: number) {
         const index = row * width + col;
         const candidate = pointAt(index);
         const gap = distance(point, candidate);
-        if (open[index] && gap < nearest && gap <= STEP * Math.SQRT2
+        if (open[index] && gap < nearest && gap <= step * Math.SQRT2
           && clear([(point[0] + candidate[0]) / 2, (point[1] + candidate[1]) / 2])) {
           best = index;
           nearest = gap;
@@ -136,12 +142,13 @@ function routingGrid(geometry: FloorPlanGeometry, diameter: number) {
     return { steps, previous };
   }
 
-  return { node, pointAt, search };
+  return { node, pointAt, search, step };
 }
 
 function context({ geometry, mobilityProfile, originId }: AnalyzeRequest) {
   const diameter = MOBILITY_PROFILES[mobilityProfile].diameterMetres;
   const grid = routingGrid(geometry, diameter);
+  const step = grid.step;
   const origin = destination(geometry, originId)!;
   const start = grid.node(origin);
   const { steps, previous } = grid.search([start]);
@@ -155,7 +162,7 @@ function context({ geometry, mobilityProfile, originId }: AnalyzeRequest) {
   const exitOffset = (exit: Exit, node: number) =>
     distance(grid.pointAt(node), exit.approachPoint) + distance(exit.approachPoint, exit.point);
   const nearest = exitNodes.filter(({ node }) => reachable(node)).map(({ exit, node }) => ({
-    exit, distance: metres(originOffset + steps[node] * STEP + exitOffset(exit, node)),
+    exit, distance: metres(originOffset + steps[node] * step + exitOffset(exit, node)),
   })).sort((a, b) => a.distance - b.distance)[0];
 
   function path(target: Point) {
@@ -202,27 +209,28 @@ function assessments(geometry: FloorPlanGeometry, status: SpatialStatus, engine?
 
 function heatmap(kind: HeatmapKind, geometry: FloorPlanGeometry, status: SpatialStatus, engine?: RoutingContext): Heatmap {
   const { left, top, right, bottom } = bounds(geometry.boundary);
+  const heatStep = engine ? engine.grid.step * 2 : HEAT_STEP;
   const origin: Point = status === "invalid_input" ? [0, 0] : [left, top];
-  if (status === "invalid_input") return { kind, origin, cellSizeMetres: HEAT_STEP, grid: [] };
+  if (status === "invalid_input") return { kind, origin, cellSizeMetres: heatStep, grid: [] };
   const exitSearches = engine && kind === "exit_distance" ? engine.exitNodes.map(({ exit, node }) => ({
     steps: engine.grid.search([node]).steps,
     offset: engine.exitOffset(exit, node),
   })) : [];
-  const grid = Array.from({ length: Math.ceil((bottom - top) / HEAT_STEP) }, (_, row) =>
-    Array.from({ length: Math.ceil((right - left) / HEAT_STEP) }, (_, col) => {
-      const point: Point = [left + (col + 0.5) * HEAT_STEP, top + (row + 0.5) * HEAT_STEP];
+  const grid = Array.from({ length: Math.ceil((bottom - top) / heatStep) }, (_, row) =>
+    Array.from({ length: Math.ceil((right - left) / heatStep) }, (_, col) => {
+      const point: Point = [left + (col + 0.5) * heatStep, top + (row + 0.5) * heatStep];
       if (!inside(point, geometry.boundary)) return null;
       if (!engine) return { status, distanceMetres: null };
       const node = engine.grid.node(point);
       if (kind === "accessibility") return { status: engine.reachable(node) ? "reachable" : "unreachable", distanceMetres: null } as const;
       const distances = exitSearches.flatMap(({ steps, offset }) => node >= 0 && steps[node] >= 0
-        ? [steps[node] * STEP + offset + distance(point, engine.grid.pointAt(node))] : []);
+        ? [steps[node] * engine.grid.step + offset + distance(point, engine.grid.pointAt(node))] : []);
       const nearest = Math.min(...distances);
       return Number.isFinite(nearest)
         ? { status: "reachable", distanceMetres: metres(nearest) } as const
         : { status: "unreachable", distanceMetres: null } as const;
     }));
-  return { kind, origin, cellSizeMetres: HEAT_STEP, grid };
+  return { kind, origin, cellSizeMetres: heatStep, grid };
 }
 
 export async function analyzePlan(request: AnalyzeRequest, signal?: AbortSignal): Promise<AnalyzeResponse> {

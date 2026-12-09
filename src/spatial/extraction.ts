@@ -1,4 +1,4 @@
-import type { FloorPlanGeometry, Point } from "../types/spatial";
+import type { Door, Exit, FloorPlanGeometry, Point, Wall } from "../types/spatial";
 import { segmentBetween } from "./renderGeometry";
 
 export interface ExtractedFeature {
@@ -112,6 +112,139 @@ export function replaceFeature(features: ExtractedFeature[], previous: Extracted
   });
 }
 
+// Place the label inside a horizontal slice, including for L-shaped rooms.
+function roomLabelPoint(points: Point[]): Point {
+  const ys = points.map(([, y]) => y);
+  const top = Math.min(...ys);
+  const bottom = Math.max(...ys);
+  const y = (top + bottom) / 2;
+  const xs: number[] = [];
+  for (let i = 0; i < points.length; i++) {
+    const [x1, y1] = points[i];
+    const [x2, y2] = points[(i + 1) % points.length];
+    if ((y1 > y) !== (y2 > y)) xs.push(x1 + (y - y1) * (x2 - x1) / (y2 - y1));
+  }
+  xs.sort((a, b) => a - b);
+  let best = -1;
+  let x = points[0][0];
+  for (let i = 1; i < xs.length; i += 2) {
+    const width = xs[i] - xs[i - 1];
+    if (width > best) {
+      x = (xs[i] + xs[i - 1]) / 2;
+      best = width;
+    }
+  }
+  return [x, y];
+}
+
+function pointSegDist([px, py]: Point, [ax, ay]: Point, [bx, by]: Point) {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const lenSq = dx * dx + dy * dy;
+  const t = lenSq ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq)) : 0;
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+}
+
+function inferDoorsFromWallGaps(walls: Wall[]): Door[] {
+  if (walls.length < 2) return [];
+  const doors: Door[] = [];
+  const seen: Point[] = [];
+  for (let i = 0; i < walls.length; i++) {
+    const wallA = walls[i];
+    const lenA = segmentBetween(wallA.start, wallA.end).length;
+    if (lenA < 0.2) continue;
+    const ux = (wallA.end[0] - wallA.start[0]) / lenA;
+    const uy = (wallA.end[1] - wallA.start[1]) / lenA;
+    const nx = -uy;
+    const ny = ux;
+    const project = ([px, py]: Point) => {
+      const dx = px - wallA.start[0];
+      const dy = py - wallA.start[1];
+      return { along: dx * ux + dy * uy, perp: Math.abs(dx * nx + dy * ny) };
+    };
+
+    for (let j = i + 1; j < walls.length; j++) {
+      const wallB = walls[j];
+      const lenB = segmentBetween(wallB.start, wallB.end).length;
+      if (lenB < 0.2) continue;
+      const vx = (wallB.end[0] - wallB.start[0]) / lenB;
+      const vy = (wallB.end[1] - wallB.start[1]) / lenB;
+      if (Math.abs(ux * vx + uy * vy) < 0.992) continue;
+
+      const p0 = project(wallB.start);
+      const p1 = project(wallB.end);
+      if (p0.perp > 0.18 || p1.perp > 0.18) continue;
+
+      const bMin = Math.min(p0.along, p1.along);
+      const bMax = Math.max(p0.along, p1.along);
+      let tStart = 0;
+      let tEnd = 0;
+      if (bMin > lenA) {
+        tStart = lenA;
+        tEnd = bMin;
+      } else if (bMax < 0) {
+        tStart = bMax;
+        tEnd = 0;
+      } else {
+        continue;
+      }
+      const gap = tEnd - tStart;
+      if (gap < 0.48 || gap > 2.4) continue;
+
+      const tMid = (tStart + tEnd) / 2;
+      const center: Point = [wallA.start[0] + ux * tMid, wallA.start[1] + uy * tMid];
+      if (seen.some(([sx, sy]) => Math.hypot(center[0] - sx, center[1] - sy) < 0.35)) continue;
+      if (walls.some((other, k) => k !== i && k !== j && pointSegDist(center, other.start, other.end) < 0.15)) continue;
+
+      seen.push(center);
+      doors.push({
+        id: `Door ${doors.length + 1}`,
+        wallId: wallA.id,
+        center,
+        widthMetres: Math.round(gap * 100) / 100,
+      });
+    }
+  }
+  return doors;
+}
+
+function inferExits(doors: Door[], walls: Wall[], rooms: FloorPlanGeometry["roomDirectory"]): Exit[] {
+  if (!doors.length || !walls.length) return [];
+  const wallById = new Map(walls.map((w) => [w.id, w]));
+  const points = rooms.length ? rooms.map((r) => r.labelPoint) : walls.flatMap((w) => [w.start, w.end]);
+  const cx = points.reduce((s, [x]) => s + x, 0) / points.length;
+  const cy = points.reduce((s, [, y]) => s + y, 0) / points.length;
+  const xs = walls.flatMap((w) => [w.start[0], w.end[0]]);
+  const ys = walls.flatMap((w) => [w.start[1], w.end[1]]);
+  const minX = Math.min(...xs);
+  const maxX = Math.max(...xs);
+  const minY = Math.min(...ys);
+  const maxY = Math.max(...ys);
+  const edgeScore = ([x, y]: Point) => Math.min(x - minX, maxX - x, y - minY, maxY - y);
+
+  return [...doors]
+    .sort((a, b) => edgeScore(a.center) - edgeScore(b.center))
+    .slice(0, 2)
+    .map((door, index) => {
+      const wall = wallById.get(door.wallId)!;
+      const { length } = segmentBetween(wall.start, wall.end);
+      const nx = -(wall.end[1] - wall.start[1]) / Math.max(0.001, length);
+      const ny = (wall.end[0] - wall.start[0]) / Math.max(0.001, length);
+      const sideA: Point = [door.center[0] + nx * 0.55, door.center[1] + ny * 0.55];
+      const sideB: Point = [door.center[0] - nx * 0.55, door.center[1] - ny * 0.55];
+      const distA = Math.hypot(sideA[0] - cx, sideA[1] - cy);
+      const distB = Math.hypot(sideB[0] - cx, sideB[1] - cy);
+      return {
+        id: `E0${index + 1}`,
+        name: `Exit ${index + 1} (${door.id})`,
+        doorId: door.id,
+        point: door.center,
+        approachPoint: distA <= distB ? sideA : sideB,
+        enabled: true,
+      };
+    });
+}
+
 export function toFloorPlan(extraction: Extraction, geometryRevision: number): FloorPlanGeometry {
   const { width, height } = extraction.image;
   const scale = extraction.metresPerPixel ?? 16 / Math.max(width, height);
@@ -119,7 +252,8 @@ export function toFloorPlan(extraction: Extraction, geometryRevision: number): F
   const geometry: FloorPlanGeometry = {
     version: "1.0", units: "metres", geometryRevision, scaleConfirmed: extraction.metresPerPixel !== null,
     geometryConfirmed: extraction.features.length > 0 && extraction.features.every(({ verified }) => verified),
-    boundary: [[0, 0], [width * scale, 0], [width * scale, height * scale], [0, height * scale]],
+    boundary: extraction.footprint?.map(point) ?? [[0, 0], [width * scale, 0], [width * scale, height * scale], [0, height * scale]],
+    sourceImageSize: { width: width * scale, height: height * scale },
     ...(extraction.footprint && { displayFootprint: extraction.footprint.map(point) }),
     walls: [], doors: [], obstacles: [], roomDirectory: [], desks: [], destinations: [], exits: [],
     entrance: { id: "", name: "", point: [0, 0] },
@@ -137,14 +271,26 @@ export function toFloorPlan(extraction: Extraction, geometryRevision: number): F
         geometry.doors.push({ id, wallId: feature.wallId ?? "", center: midpoint, widthMetres: length });
         break;
       }
-      case "room":
-        geometry.roomDirectory.push({ id, name, bounds: points, description: "", destinationId: id,
-          labelPoint: points.reduce<Point>((sum, [x, y]) => [sum[0] + x / points.length, sum[1] + y / points.length], [0, 0]) });
+      case "room": {
+        const labelPoint = roomLabelPoint(points);
+        geometry.roomDirectory.push({ id, name, bounds: points, description: "", destinationId: id, labelPoint });
+        geometry.destinations.push({ id, name, point: labelPoint });
         break;
+      }
       case "obstacle":
         geometry.obstacles.push({ id, name, footprint: points, movable: false });
         break;
     }
+  }
+  if (!geometry.doors.length && geometry.walls.length >= 2) {
+    geometry.doors = inferDoorsFromWallGaps(geometry.walls);
+  }
+  if (geometry.roomDirectory.length > 0) {
+    const entryRoom = geometry.roomDirectory[0];
+    geometry.entrance = { id: "ENTRANCE", name: `Entry (${entryRoom.name})`, point: entryRoom.labelPoint };
+  }
+  if (!geometry.exits.length && geometry.doors.length > 0) {
+    geometry.exits = inferExits(geometry.doors, geometry.walls, geometry.roomDirectory);
   }
   return geometry;
 }

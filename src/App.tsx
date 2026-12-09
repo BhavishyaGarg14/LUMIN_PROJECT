@@ -8,8 +8,10 @@ import PlanViewport from "./components/PlanViewport";
 import { corridorObstacleBlocking, corridorObstacleParked, sampleCandidates, samplePlan } from "./data/samplePlan";
 import { MOBILITY_PROFILES } from "./types/spatial";
 import type {
-  AnalyzeResponse, EvacuateResponse, MobilityProfileId, OptimizeObjective, OptimizeResponse, RouteResponse,
+  AnalyzeResponse, CandidateChange, EvacuateResponse, FloorPlanGeometry, MobilityProfileId,
+  OptimizeObjective, OptimizeResponse, RouteResponse,
 } from "./types/spatial";
+import type { Extraction } from "./spatial/extraction";
 import "./components/overview.css";
 
 const ImportWorkspace = lazy(() => import("./components/ImportWorkspace"));
@@ -20,10 +22,39 @@ const modes: { id: WorkspaceMode; label: string }[] = [
   { id: "evacuation", label: "Evacuation" },
   { id: "optimizer", label: "Redesign Optimizer" },
 ];
-const items: DirectoryItem[] = [
-  ...samplePlan.roomDirectory.map((room) => ({ ...room, kind: "room" as const })),
-  ...samplePlan.desks.map((desk) => ({ ...desk, kind: "desk" as const })),
-];
+
+function buildCandidates(geometry: FloorPlanGeometry, isSample: boolean): CandidateChange[] {
+  if (isSample) return sampleCandidates;
+  const doorFixes: CandidateChange[] = geometry.doors
+    .filter((door) => door.widthMetres < 0.95)
+    .slice(0, 5)
+    .map((door) => ({
+      id: `widen-${door.id}`,
+      label: `Widen ${door.id} (${door.widthMetres.toFixed(2)} → 0.95 m)`,
+      effort: 2,
+      kind: "widen_door",
+      doorId: door.id,
+      widthMetres: 0.95,
+    }));
+  const exitFixes: CandidateChange[] = geometry.exits
+    .filter((exit) => !exit.enabled)
+    .map((exit) => ({
+      id: `exit-${exit.id}`,
+      label: `Enable ${exit.name}`,
+      effort: 1,
+      kind: "enable_exit",
+      exitId: exit.id,
+    }));
+  return [...doorFixes, ...exitFixes];
+}
+
+function planDimensions(geometry: FloorPlanGeometry) {
+  const pts = geometry.displayFootprint ?? geometry.boundary;
+  if (!pts.length) return "—";
+  const xs = pts.map(([x]) => x);
+  const ys = pts.map(([, y]) => y);
+  return `${(Math.max(...xs) - Math.min(...xs)).toFixed(1)} × ${(Math.max(...ys) - Math.min(...ys)).toFixed(1)} m`;
+}
 
 type Results = { analysis: AnalyzeResponse; route: RouteResponse | EvacuateResponse };
 type QueryState<Key, Data> = { key: Key } & ({ data: Data; error?: never } | { data?: never; error: string });
@@ -38,7 +69,9 @@ function currentSurface(): Surface {
 
 export default function App() {
   const [basePlan, setBasePlan] = useState(samplePlan);
-  const [beforeApply, setBeforeApply] = useState<typeof samplePlan>();
+  const [importedPlan, setImportedPlan] = useState<{ name: string; geometry: FloorPlanGeometry; extraction: Extraction }>();
+  const [usingImported, setUsingImported] = useState(false);
+  const [beforeApply, setBeforeApply] = useState<FloorPlanGeometry>();
   const [surface, setSurface] = useState(currentSurface);
   const [importVisited, setImportVisited] = useState(() => currentSurface() === "import");
   const overview = surface === "landing";
@@ -62,10 +95,47 @@ export default function App() {
   const [preview, setPreview] = useState(false);
   const [retry, setRetry] = useState(0);
 
+  const items: DirectoryItem[] = useMemo(() => [
+    ...basePlan.roomDirectory.map((room) => ({ ...room, kind: "room" as const })),
+    ...basePlan.desks.map((desk) => ({ ...desk, kind: "desk" as const })),
+  ], [basePlan]);
+
+  const activeCandidates = useMemo(() => buildCandidates(basePlan, !usingImported), [basePlan, usingImported]);
+
+  function activatePlan(next: FloorPlanGeometry, imported: boolean) {
+    setBasePlan(next);
+    setUsingImported(imported);
+    setBeforeApply(undefined);
+    setPreview(false);
+    setRun(0);
+    const firstOrigin = next.entrance.id || next.destinations[0]?.id || "";
+    const firstDest = next.destinations[1]?.id ?? next.destinations[0]?.id ?? "";
+    setOriginId(firstOrigin);
+    setDestinationId(firstDest);
+    setSelectedId(firstDest);
+    setEnabled(buildCandidates(next, !imported).map(({ id }) => id));
+  }
+
+  function handleImportedPlan(plan: { name: string; geometry: FloorPlanGeometry; extraction: Extraction; activate?: boolean } | undefined) {
+    if (!plan) return;
+    const runnable: FloorPlanGeometry = {
+      ...plan.geometry,
+      scaleConfirmed: true,
+      geometryConfirmed: true,
+    };
+    setImportedPlan({ name: plan.name, geometry: runnable, extraction: plan.extraction });
+    if (plan.activate) {
+      activatePlan(runnable, true);
+    } else if (usingImported) {
+      setBasePlan(runnable);
+      setEnabled(buildCandidates(runnable, false).map(({ id }) => id));
+    }
+  }
+
   const optimizationQuery = useMemo(() => ({ run, retry, payload: {
     geometry: basePlan, mobilityProfile: mobility, originId, effortBudget: effort, objective,
-    candidates: sampleCandidates.filter(({ id }) => enabled.includes(id)),
-  } }), [run, retry, basePlan, mobility, originId, effort, objective, enabled]);
+    candidates: activeCandidates.filter(({ id }) => enabled.includes(id)),
+  } }), [run, retry, basePlan, mobility, originId, effort, objective, activeCandidates, enabled]);
   const [optimization, setOptimization] = useState<QueryState<typeof optimizationQuery, OptimizeResponse>>();
   const activeOptimization = optimization?.key === optimizationQuery ? optimization : undefined;
   const proposal = activeOptimization?.data;
@@ -206,7 +276,10 @@ export default function App() {
               try { localStorage.setItem("lumin-theme", next ? "dark" : "light"); }
               catch { /* The current session still has the selected theme. */ }
             }}>{dark ? <Sun size={17} /> : <Moon size={17} />}</button>
-          {!overview && <span className="api-badge"><i aria-hidden="true" />{importOpen ? (useMockExtraction ? "Offline demo" : "Live extraction") : "Campus simulation"}</span>}
+          {!overview && <span className="api-badge"><i aria-hidden="true" />
+            {importOpen ? (useMockExtraction ? "Offline demo" : "Live extraction")
+              : usingImported && importedPlan ? `Uploaded: ${importedPlan.name}` : "Campus simulation"}
+          </span>}
           {!overview && !importOpen && <label className="admin-switch"><input type="checkbox" role="switch" checked={admin}
             onChange={(event) => setAdmin(event.currentTarget.checked)} /><span className="switch-track" aria-hidden="true" />Admin Mode</label>}
         </div>
@@ -214,7 +287,12 @@ export default function App() {
       </header>
 
       {importVisited && <div hidden={!importOpen}>
-        <Suspense fallback={<main className="panel-section" role="status">Opening plan import…</main>}><ImportWorkspace /></Suspense>
+        <Suspense fallback={<main className="panel-section" role="status">Opening plan import…</main>}>
+          <ImportWorkspace onPlanChange={handleImportedPlan} onOpenWorkspace={(nextMode) => {
+            if (importedPlan) activatePlan(importedPlan.geometry, true);
+            openDemo(nextMode);
+          }} />
+        </Suspense>
       </div>}
       {overview && <Suspense fallback={<main className="panel-section" role="status">Opening overview…</main>}>
         <Overview onDemo={openDemo} onImport={() => openSurface("import")} />
@@ -227,10 +305,18 @@ export default function App() {
         <section className="map-panel" aria-label="Floor plan workspace">
           <div className="map-header">
             <div>
-              <div className="map-context"><span className="live-dot" /> Campus Research Building</div>
-              <h2>Ground floor</h2>
+              <div className="map-context">
+                <span className="live-dot" />
+                {usingImported && importedPlan ? "Imported floor plan" : "Campus Research Building"}
+                {usingImported ? (
+                  <button type="button" className="switch-plan-btn" onClick={() => activatePlan(samplePlan, false)}>Switch to Campus demo</button>
+                ) : importedPlan ? (
+                  <button type="button" className="switch-plan-btn" onClick={() => activatePlan(importedPlan.geometry, true)}>Use {importedPlan.name}</button>
+                ) : null}
+              </div>
+              <h2>{usingImported && importedPlan ? importedPlan.name : "Ground floor"}</h2>
             </div>
-            <div className="plan-metadata"><Maximize2 size={14} /> 16 × 12 m <span>·</span> {showingProposal ? "Proposed layout" : `Revision ${geometry.geometryRevision}`}</div>
+            <div className="plan-metadata"><Maximize2 size={14} /> {planDimensions(geometry)} <span>·</span> {showingProposal ? "Proposed layout" : `Revision ${geometry.geometryRevision}`}</div>
           </div>
 
           <PlanViewport geometry={geometry} profile={MOBILITY_PROFILES[mobility]}
@@ -258,7 +344,7 @@ export default function App() {
         <ControlPanel geometry={basePlan} metrics={analysis?.metrics} selected={selected} selectionStatus={analysis?.destinationStatuses[selectedId]}
           admin={admin} obstacleBlocking={obstacleBlocking} onToggleExit={toggleExit} onToggleObstacle={toggleObstacle} onNavigate={navigate}
           optimizer={mode === "optimizer" ? {
-            effort, objective, candidates: sampleCandidates, enabled, result: proposal,
+            effort, objective, candidates: activeCandidates, enabled, result: proposal,
             busy: !!run && !activeOptimization, preview: showingProposal, canRestore: !!beforeApply,
             onBudget: setEffort, onObjective: setObjective,
             onCandidate: (id) => setEnabled((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]),

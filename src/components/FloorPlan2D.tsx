@@ -185,7 +185,8 @@ export default function FloorPlan2D({
 
         <g clipPath={`url(#${id}-floor)`}>
           <polygon points={coordinates(geometry.boundary)} fill="#f8faf9" />
-          {sourceImage && <image href={sourceImage} x={left} y={top} width={right - left} height={bottom - top} opacity=".65" />}
+          {sourceImage && <image href={sourceImage} x={geometry.sourceImageSize ? 0 : left} y={geometry.sourceImageSize ? 0 : top}
+            width={geometry.sourceImageSize?.width ?? right - left} height={geometry.sourceImageSize?.height ?? bottom - top} opacity=".65" />}
           {!features && geometry.roomDirectory.map((room, index) => <polygon key={room.id} points={coordinates(room.bounds)} fill={index % 2 ? "#f1f5f3" : "#f6f8f7"} />)}
           {heatmap?.grid.map((row, y) => row.map((cell, x) => {
             if (!cell) return null;
@@ -234,11 +235,17 @@ export default function FloorPlan2D({
         })}
 
         {!!route.length && <g pointerEvents="none">
-          <polyline points={coordinates(route)} fill="none" stroke="#f8faf9" strokeWidth=".23" strokeLinejoin="round" strokeLinecap="round" />
-          <polyline className="route-trace" points={coordinates(route)} fill="none" stroke="#007e77" strokeWidth=".117"
-            strokeDasharray=".23 .14" strokeLinejoin="round" strokeLinecap="round" />
-          {start && <circle cx={start[0]} cy={start[1]} r=".135" fill="#fff" stroke="#007e77" strokeWidth=".067" />}
-          {finish && <circle cx={finish[0]} cy={finish[1]} r=".15" fill="#007e77" stroke="#fff" strokeWidth=".05" />}
+          <polyline points={coordinates(route)} fill="none" stroke="#ffffff" strokeWidth={features ? width / 160 : ".28"} strokeOpacity="0.92" strokeLinejoin="round" strokeLinecap="round" />
+          <polyline className="route-trace" points={coordinates(route)} fill="none" stroke="#007e77" strokeWidth={features ? width / 260 : ".14"}
+            strokeDasharray={features ? `${width / 180} ${width / 280}` : ".24 .14"} strokeLinejoin="round" strokeLinecap="round" />
+          {start && <g transform={`translate(${start[0]} ${start[1]})`}>
+            <circle r={features ? width / 110 : ".2"} fill="#ffffff" stroke="#007e77" strokeWidth={features ? width / 320 : ".07"} />
+            <circle r={features ? width / 240 : ".08"} fill="#007e77" />
+          </g>}
+          {finish && route.length > 1 && <g transform={`translate(${finish[0]} ${finish[1]})`}>
+            <circle r={features ? width / 95 : ".24"} fill="#007e77" stroke="#ffffff" strokeWidth={features ? width / 320 : ".06"} />
+            <circle r={features ? width / 220 : ".09"} fill="#ffffff" />
+          </g>}
         </g>}
 
         {features?.slice().sort((a, b) => Number(b.points.length > 2) - Number(a.points.length > 2)).map((feature) => {
@@ -247,6 +254,8 @@ export default function FloorPlan2D({
           const room = geometry.roomDirectory.find(({ id }) => id === feature.id);
           const obstacle = geometry.obstacles.find(({ id }) => id === feature.id);
           const color = featureColor[feature.verified ? "verified" : feature.origin];
+          const narrowDoor = !!(door && geometry.scaleConfirmed && door.widthMetres < profile.diameterMetres);
+          const roomStatus = room ? destinationStatuses[room.destinationId] : undefined;
           const segments = wall ? splitWall(wall, geometry) : feature.kind === "door" && door ? [
             feature.points.map(([x, y]) => {
               const ratio = door.widthMetres / segmentBetween(feature.points[0], feature.points[1]).length;
@@ -261,12 +270,29 @@ export default function FloorPlan2D({
             if (measuring && point) pickMeasurementPoint(point);
             if (!measuring) onInspect(feature.id);
           }}>
-            {polygon && <polygon className="extracted-hit" points={coordinates(polygon)} fill={color} fillOpacity={selectedId === feature.id ? ".28" : ".11"}
-              stroke={color} strokeWidth={selectedId === feature.id ? 3 : 1} vectorEffect="non-scaling-stroke" />}
+            {polygon && <polygon className="extracted-hit" points={coordinates(polygon)}
+              fill={roomStatus === "unreachable" ? "#bc4e53" : color}
+              fillOpacity={selectedId === feature.id ? ".28" : roomStatus === "unreachable" ? ".18" : ".11"}
+              stroke={narrowDoor ? "#b24d35" : color} strokeWidth={selectedId === feature.id ? 3 : 1} vectorEffect="non-scaling-stroke" />}
+            {room && <g pointerEvents="none">
+              <text x={room.labelPoint[0]} y={room.labelPoint[1]}
+                textAnchor="middle" dominantBaseline="middle" fontSize={width / 85} fontWeight="750"
+                fill="#183c42" stroke="white" strokeWidth={width / 280} paintOrder="stroke">{room.name}</text>
+              {roomStatus && <text x={room.labelPoint[0]} y={room.labelPoint[1] + width / 65}
+                textAnchor="middle" dominantBaseline="middle" fontSize={width / 130} fontWeight="750"
+                fill={textColor[roomStatus]} stroke="white" strokeWidth={width / 380} paintOrder="stroke">
+                {roomStatus === "unreachable" ? "× BLOCKED" : roomStatus === "reachable" ? "✓ REACHABLE" : "· REVIEW"}
+              </text>}
+            </g>}
+            {door && geometry.scaleConfirmed && <text x={door.center[0]} y={door.center[1] - width / 110} pointerEvents="none"
+              textAnchor="middle" className="map-numeric" fontSize={width / 120} fontWeight={narrowDoor ? "800" : "650"}
+              fill={narrowDoor ? "#b24d35" : "#185b53"} stroke="white" strokeWidth={width / 350} paintOrder="stroke">
+              {door.widthMetres.toFixed(2)}m{narrowDoor ? " !" : ""}
+            </text>}
             {segments.map((points, index) => <g key={index}>
               <polyline points={coordinates(points)} fill="none" stroke="transparent" strokeWidth="16" vectorEffect="non-scaling-stroke" />
-              <polyline className="extracted-hit" points={coordinates(points)} fill="none" stroke={color}
-                strokeWidth={selectedId === feature.id ? 5 : 3} strokeDasharray={door || feature.origin === "inferred" ? "5 4" : undefined}
+              <polyline className="extracted-hit" points={coordinates(points)} fill="none" stroke={narrowDoor ? "#b24d35" : color}
+                strokeWidth={selectedId === feature.id ? 5 : narrowDoor ? 4 : 3} strokeDasharray={door || feature.origin === "inferred" ? "5 4" : undefined}
                 vectorEffect="non-scaling-stroke" />
             </g>)}
           </MapControl>;

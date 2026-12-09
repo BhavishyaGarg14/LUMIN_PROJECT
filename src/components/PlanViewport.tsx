@@ -17,8 +17,8 @@ class SpatialRenderBoundary extends Component<{ children: ReactNode; fallback: R
   }
 }
 
-export default function PlanViewport({ selectedName, ...props }: ComponentProps<typeof FloorPlan2D> & { selectedName?: string }) {
-  const [view, setView] = useState<"2d" | "3d">("2d");
+export default function PlanViewport({ selectedName, initialView = "2d", ...props }: ComponentProps<typeof FloorPlan2D> & { selectedName?: string; initialView?: "2d" | "3d" }) {
+  const [view, setView] = useState<"2d" | "3d">(initialView);
   const [unavailable, setUnavailable] = useState(false);
   const [fullscreenError, setFullscreenError] = useState(false);
   const stage = useRef<HTMLDivElement>(null);

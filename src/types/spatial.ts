@@ -58,6 +58,7 @@ export interface FloorPlanGeometry {
   geometryConfirmed: boolean;
   boundary: Point[];
   displayFootprint?: Point[];
+  sourceImageSize?: { width: number; height: number };
   walls: Wall[];
   doors: Door[];
   obstacles: Obstacle[];

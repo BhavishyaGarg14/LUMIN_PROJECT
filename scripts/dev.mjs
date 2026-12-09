@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
+import { createInterface } from "node:readline";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
@@ -8,13 +9,19 @@ import { createServer } from "vite";
 const backendDir = fileURLToPath(new URL("../backend/", import.meta.url));
 const venvPython = join(backendDir, ...(process.platform === "win32" ? [".venv", "Scripts", "python.exe"] : [".venv", "bin", "python"]));
 const python = process.env.LUMIN_PYTHON ?? (existsSync(venvPython) ? venvPython : process.platform === "win32" ? "python" : "python3");
-const port = process.env.LUMIN_EXTRACTION_PORT ?? "8000";
-const origin = "http://127.0.0.1:" + port;
-process.env.LUMIN_EXTRACTION_URL = origin;
 process.env.VITE_LUMIN_MOCK_EXTRACTION = "0";
-
-const backend = spawn(python, ["-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", port], {
-  cwd: backendDir, stdio: "inherit", windowsHide: true,
+const backend = spawn(python, ["dev_server.py"], {
+  cwd: backendDir, stdio: ["ignore", "pipe", "inherit"], windowsHide: true,
+});
+let origin;
+const output = createInterface({ input: backend.stdout });
+output.on("line", (line) => {
+  if (!origin && /^\d+$/.test(line)) {
+    origin = "http://127.0.0.1:" + line;
+    process.env.LUMIN_EXTRACTION_URL = origin;
+  } else {
+    console.log(line);
+  }
 });
 let backendError;
 backend.once("error", (error) => { backendError = error; });
@@ -42,6 +49,7 @@ try {
   let version;
   while (!closing && Date.now() < deadline) {
     if (backendError || backend.exitCode !== null) throw backendError ?? new Error("Python server stopped before it was ready.");
+    if (!origin) { await delay(100); continue; }
     const response = await fetch(origin + "/ready", { signal: AbortSignal.timeout(750) }).catch(() => null);
     if (response?.ok) {
       const result = await response.json();
@@ -55,14 +63,14 @@ try {
   }
   if (!closing) {
     if (!version) throw new Error("OpenCV readiness check timed out.");
-    console.log("LUMIN extraction ready with OpenCV " + version);
-    frontend = await createServer({ server: { host: "127.0.0.1" } });
+    console.log(`LUMIN extraction ready at ${origin} with OpenCV ${version}`);
+    frontend = await createServer({ server: { host: "127.0.0.1", open: process.argv.includes("--open") ? "/#import" : false } });
     await frontend.listen();
     frontend.printUrls();
   }
 } catch (error) {
   console.error(error.message);
-  console.error("Install backend/requirements.txt in backend/.venv and check that port " + port + " is free.");
+  console.error("Check the backend startup messages above.");
   await close();
   process.exitCode = 1;
 }

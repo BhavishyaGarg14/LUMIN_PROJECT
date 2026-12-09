@@ -2,6 +2,12 @@
 
 LUMIN is a floor plan review and accessibility planning workspace. The fictional 16 × 12 m campus demo compares mobility routes, exit availability and layout changes. **Planning Aid Only — Not Certified Safety Guidance.**
 
+## Standalone hackathon demo
+
+Open **LUMIN-explorer.html** from the release in Edge or Chrome. All five plans, their geometry and the 3D renderer are embedded. The viewer opens on the IIIT Delhi traced reference. Select a room from the list, rotate the cutaway or switch to 2D to compare it with the source drawing. Edits last for the current view and reset when a plan is reopened.
+
+Use the local app below to extract a new image. On arbitrary uploads, enclosed spaces receive editable numbered labels. The four synthetic demo sheets have reviewed names. To rebuild the portable file after changing the frontend or extractor, run `node scripts/portable.mjs` from the project root.
+
 ## Run locally
 
 From the repository root, install the frontend and Python dependencies once. Use Python 3.12 or 3.13 for a fresh setup.
