@@ -43,7 +43,10 @@ async function until(action, label) {
 
 try {
   const port = await until(async () => (await readFile(join(profile, "DevToolsActivePort"), "utf8")).split(/\r?\n/)[0], "start Chrome");
-  const [target] = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+  const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+  const target = targets.find(({ type, url }) => type === "page" && url === "about:blank")
+    ?? targets.find(({ type }) => type === "page");
+  assert.ok(target, "Chromium opened a page target");
   ws = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => {
     ws.addEventListener("open", resolve, { once: true });
@@ -106,8 +109,12 @@ try {
   await send("Runtime.enable");
   await send("Page.enable");
   await size(1440, 900);
-  await send("Page.navigate", { url });
-  await visible(".overview h1", "Plan spaces more people can use.");
+  const navigation = await send("Page.navigate", { url });
+  assert.equal(navigation.errorText, undefined, `Navigation failed for ${url}`);
+  await visible(".overview h1", "Plan spaces more people can use.").catch(async (error) => {
+    console.error(await evaluate("document.body?.innerText.slice(0, 500)"), errors);
+    throw error;
+  });
   await visible(".cutaway-controls [role=status]", "from the west entrance to Lab 204.");
   await until(() => evaluate("!!document.querySelector('.cutaway-route')"), "walking route on the landing page");
   await shot("landing-desktop");
@@ -222,8 +229,19 @@ try {
   await setValue('input[name=distance]', "11.2");
   await click("Calibrate scale");
   await visible(".import-map .plan-metadata", "Calibrated");
-  await setValue(".import-inspector select", "Room 1");
-  await visible(".import-inspector", "Inferred");
+  const feature = await evaluate("document.querySelector('.import-inspector select').value");
+  const mockExtraction = !feature.startsWith("wall-");
+  const expectMock = process.env.VITE_LUMIN_MOCK_EXTRACTION === "1";
+  if (!process.env.LUMIN_URL) assert.equal(mockExtraction, expectMock, "extraction provider");
+  const reviewFeature = mockExtraction ? "Room 1" : feature;
+  if (mockExtraction) await setValue(".import-inspector select", reviewFeature);
+  await visible(".import-inspector", mockExtraction ? "Inferred" : "Detected");
+  if (!mockExtraction) {
+    assert.equal(await evaluate("document.querySelector('.import-inspector select').options.length"), 4);
+    assert.ok(await evaluate("!!document.querySelector('.import-map .floor-svg image')"), "source image overlay");
+    assert.ok(await evaluate("Math.abs(Number(document.querySelector('input[name=x0]').value) - 120) < 5"),
+      "detected wall aligns with the fixture");
+  }
   await setValue("input[name=x0]", "128");
   await click("Save correction");
   await visible(".import-source [role=status]", "Correction saved");
@@ -231,9 +249,9 @@ try {
   await visible(".import-inspector", "Verified by reviewer");
   await shot("import-desktop");
   await click("3D", ".import-map");
-  await visible(".volume-caption", "Room 1");
+  await visible(".volume-caption", reviewFeature);
   await click("2D", ".import-map");
-  assert.equal(await evaluate(`${findButton("Room 1, verified", ".floor-svg")}.getAttribute('aria-pressed')`), "true");
+  assert.equal(await evaluate(`${findButton(`${reviewFeature}, verified`, ".floor-svg")}.getAttribute('aria-pressed')`), "true");
   for (const width of [1024, 768, 390, 320]) {
     await size(width, 844);
     assert.ok(await evaluate("document.documentElement.scrollWidth <= innerWidth"), `overflow at ${width}px`);
@@ -241,6 +259,17 @@ try {
       await evaluate("window.scrollTo(0,0)");
       await shot("import-mobile");
     }
+  }
+  if (!mockExtraction) {
+    const demoChooser = ".import-source select";
+    assert.equal(await evaluate(`document.querySelector(${JSON.stringify(demoChooser)}).options.length`), 6);
+    await setValue(demoChooser, "05-iiitd-lhc-second-floor.png");
+    await visible(".import-map .map-header", "05-iiitd-lhc-second-floor.png");
+    await visible(".import-source [role=status]", "Geometry ready");
+    assert.ok(await evaluate("document.querySelectorAll('.import-map .extracted-hit').length > 30"),
+      "IIIT Delhi color plan renders detected walls over the source");
+    await visible(".api-badge", "Live extraction");
+    console.log("PASS IIIT Delhi demo imports through OpenCV and renders a wall overlay");
   }
   await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
   await click("Accessibility");

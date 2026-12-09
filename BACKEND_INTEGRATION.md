@@ -18,15 +18,15 @@ The immediate integration task is to replace LUMIN’s mock extraction provider 
 
 | Frontend file | Role |
 | --- | --- |
-| [src/api/extractPlan.ts](src/api/extractPlan.ts) | Owns preflight and invokes the extraction provider. The optional fourth argument to `extractPlan(file, objectUrl, signal, extractor)` allows the live implementation to replace the default `mockExtractor`. |
+| [src/api/extractPlan.ts](src/api/extractPlan.ts) | Owns preflight and invokes the extraction provider. The live extractor is the default. The optional fourth argument lets callers supply a different provider. |
 | [src/spatial/extraction.ts](src/spatial/extraction.ts) | Validates provider JSON, handles correction rules and maps pixel geometry into the shared floor-plan model. |
-| [src/components/ImportWorkspace.tsx](src/components/ImportWorkspace.tsx) | Upload, progress, preview, calibration, correction and verification. The current call supplies the first three arguments, so it uses the mock provider. |
+| [src/components/ImportWorkspace.tsx](src/components/ImportWorkspace.tsx) | Upload, progress, preview, calibration, correction and verification. Uses live extraction by default and identifies offline demo mode when selected. |
 | [src/components/PlanViewport.tsx](src/components/PlanViewport.tsx) | Chooses the 2D drawing or the 3D view while using the same normalized plan. |
-| [src/api/client.ts](src/api/client.ts) | Campus analysis, routes, evacuation and optimization. Its `USE_MOCK` flag controls the campus scenario requests independently of image extraction. |
+| [src/api/client.ts](src/api/client.ts) | Campus analysis, routes, evacuation and optimization. Calls the local spatial API independently of image extraction. |
 
 The provider receives the original browser `File`, the browser-decoded `{ width, height }`, and an `AbortSignal`. It returns a promise for untrusted JSON. Keep the existing preflight and validation in the call path. An object URL is used in the browser for decoding and preview. The HTTP request should upload the underlying file bytes.
 
-Agree on the service base URL, endpoint, request field names, response timing, authentication if needed, and browser origin before wiring the real provider. A simple first integration could use a multipart POST with one image and return the extraction JSON when processing finishes. If the service uses asynchronous jobs, the extractor can wait for completion and return the final payload to the existing UI. Forward the abort signal to the upload and any polling. Confirm CORS for the actual Vite origin if the service runs on a different origin. Keep the mock provider available for the offline demo.
+The frontend sends a multipart `POST /extract` with a single `image` field. The service returns the extraction JSON when processing finishes. Vite proxies that same-origin request to port 8000. If the service uses asynchronous jobs, the extractor can wait for completion and return the final payload to the existing UI. Forward the abort signal to the upload and any polling. Confirm CORS for the actual Vite origin if the service runs on a different origin. Keep the mock provider available for the offline demo.
 
 ## Image and coordinate contract
 
@@ -98,7 +98,7 @@ For an image decoded as 800 × 400 px, this sample shows how a wall, a door open
 
 ## Failures and live rollout
 
-The proposed HTTP error body is `{ "code": "invalid_image", "message": "Choose a readable floor plan image." }`. Agree on stable codes and suitable HTTP statuses for invalid input, unsupported media, size limits, processing failures and temporary unavailability. The live extractor should convert HTTP failures into errors with a concise user-facing message. The v1 UI currently displays the extractor’s thrown message, so an HTTP error body needs explicit handling in the adapter.
+The HTTP error body is `{ "code": "invalid_image", "message": "Choose a readable floor plan image." }`. Agree on stable codes and suitable HTTP statuses for invalid input, unsupported media, size limits, processing failures and temporary unavailability. The live extractor should convert HTTP failures into errors with a concise user-facing message. The v1 UI currently displays the extractor’s thrown message, so an HTTP error body needs explicit handling in the adapter.
 
 Before enabling live mode, verify that:
 
@@ -111,14 +111,14 @@ Before enabling live mode, verify that:
 
 ## Campus simulation and optimization
 
-[src/types/spatial.ts](src/types/spatial.ts) defines the existing simulation request and response shapes. The path names below are development stubs. The extraction provider can ship independently.
+[src/types/spatial.ts](src/types/spatial.ts) defines the existing simulation request and response shapes. The routes below are implemented by the spatial engine and exposed by the local Vite server. The extraction provider runs independently in Python.
 
 | Operation | Existing stub | Expected behavior |
 | --- | --- | --- |
-| Analysis | `/analyze` | Accept the plan revision, mobility profile and origin. Return destination reachability, metrics and heatmaps. |
-| Navigation | `/route` | Accept the analysis inputs and destination ID. Return route status, ordered points and distance in metres when available. |
-| Evacuation | `/evacuate` | Use enabled exits from the plan. Return the chosen exit or `null`, plus route status, points and distance. |
-| Optimization | `/optimize` | Accept objective, budget and candidate changes. Return before/after metrics, selected changes, effort used and a complete proposed geometry snapshot. |
+| Analysis | `/api/analyze` | Accept the plan revision, mobility profile and origin. Return destination reachability, metrics and heatmaps. |
+| Navigation | `/api/route` | Accept the analysis inputs and destination ID. Return route status, ordered points and distance in metres when available. |
+| Evacuation | `/api/evacuate` | Use enabled exits from the plan. Return the chosen exit or `null`, plus route status, points and distance. |
+| Optimization | `/api/optimize` | Accept objective, budget and candidate changes. Return before/after metrics, selected changes, effort used and a complete proposed geometry snapshot. |
 
 Simulation requests use normalized `[x, y]` coordinates in metres. The 3D renderer maps those points to `[x, 0, y]` before applying elevation. Heatmap rows run along Y and columns along X from `origin`, using `cellSizeMetres`. Null grid cells are outside the analyzed floor. Echo the input `geometryRevision` and keep all IDs consistent. A missing route uses an empty polyline and null distance. Supported statuses are `reachable`, `unreachable`, `unverified` and `invalid_input`.
 
@@ -127,11 +127,9 @@ An imported plan currently has no navigable floor boundary, entry, exit or desti
 ## Run and verify locally
 
 ```powershell
-npm.cmd install
-npm.cmd run dev
-node --test tests/import.test.mjs
+node --test tests/import.test.mjs tests/liveExtractor.test.mjs
 node tests/browser.mjs
 npm.cmd run build
 ```
 
-Use the URL printed by Vite and open **Import plan** or add `#import` to the URL. With mock extraction, the preview uses deterministic sample vectors sized to the image. The [completion report](V1_COMPLETION_REPORT.md) records the production build, four extraction tests, and Chrome checks for the landing, workspace, and import flow. The real OpenCV service has yet to be tested against this frontend.
+Start both services using the [local setup](README.md#run-locally). Open **Import plan** or append `#import` to the Vite URL. In live mode, the backend returns wall candidates from the uploaded image. Offline demo mode uses deterministic sample geometry.

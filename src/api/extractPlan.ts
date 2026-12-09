@@ -1,6 +1,10 @@
+/// <reference types="vite/client" />
+
 import { mockExtraction, validateExtraction } from "../spatial/extraction";
+import { liveExtractor } from "./liveExtractor";
 
 export const imageTypes = "image/png,image/jpeg,image/webp";
+export const useMockExtraction = import.meta.env.VITE_LUMIN_MOCK_EXTRACTION === "1";
 const maxBytes = 15 * 1024 * 1024;
 
 type Extractor = (file: File, image: { width: number; height: number }, signal: AbortSignal) => Promise<unknown>;
@@ -17,7 +21,10 @@ const mockExtractor: Extractor = (_file, { width, height }, signal) => new Promi
   signal.addEventListener("abort", onAbort, { once: true });
 });
 
-export async function extractPlan(file: File, url: string, signal: AbortSignal, extractor = mockExtractor) {
+export async function extractPlan(
+  file: File, url: string, signal: AbortSignal,
+  extractor: Extractor = useMockExtraction ? mockExtractor : liveExtractor,
+) {
   if (!imageTypes.split(",").includes(file.type)) throw new Error("Choose a PNG, JPEG or WebP image.");
   if (file.size > maxBytes) throw new Error("Choose an image smaller than 15 MB.");
   const image = new Image();

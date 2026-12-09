@@ -1,6 +1,7 @@
 import { ArrowUpRight, Layers3, Maximize2, Moon, Route, ShieldAlert, Sun } from "lucide-react";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
-import { analyzePlan, getEvacuation, getRoute, optimizePlan, USE_MOCK } from "./api/client";
+import { analyzePlan, getEvacuation, getRoute, optimizePlan } from "./api/client";
+import { useMockExtraction } from "./api/extractPlan";
 import ControlPanel, { Sidebar } from "./components/ControlPanel";
 import type { DirectoryItem, Overlay, WorkspaceMode } from "./components/ControlPanel";
 import PlanViewport from "./components/PlanViewport";
@@ -205,7 +206,7 @@ export default function App() {
               try { localStorage.setItem("lumin-theme", next ? "dark" : "light"); }
               catch { /* The current session still has the selected theme. */ }
             }}>{dark ? <Sun size={17} /> : <Moon size={17} />}</button>
-          {!overview && <span className="api-badge"><i aria-hidden="true" />{USE_MOCK ? "Mock API" : "Live API"}</span>}
+          {!overview && <span className="api-badge"><i aria-hidden="true" />{importOpen ? (useMockExtraction ? "Offline demo" : "Live extraction") : "Campus simulation"}</span>}
           {!overview && !importOpen && <label className="admin-switch"><input type="checkbox" role="switch" checked={admin}
             onChange={(event) => setAdmin(event.currentTarget.checked)} /><span className="switch-track" aria-hidden="true" />Admin Mode</label>}
         </div>

@@ -1,13 +1,26 @@
 # LUMIN
 
-LUMIN is a mock-first floor plan review and accessibility planning workspace. The fictional 16 × 12 m campus demo compares mobility routes, exit availability and layout changes. **Planning Aid Only — Not Certified Safety Guidance.**
+LUMIN is a floor plan review and accessibility planning workspace. The fictional 16 × 12 m campus demo compares mobility routes, exit availability and layout changes. **Planning Aid Only — Not Certified Safety Guidance.**
 
-## Run the frontend
+## Run locally
+
+From the repository root, install the frontend and Python dependencies once. Use Python 3.12 or 3.13 for a fresh setup.
 
 ```powershell
-npm install
-npm run dev
+npm.cmd install
+python -m venv backend\.venv
+.\backend\.venv\Scripts\python.exe -m pip install -r backend\requirements-test.txt
 ```
+
+Start the frontend and OpenCV service together:
+
+```powershell
+npm.cmd run dev
+```
+
+The launcher waits for the extraction service to report its OpenCV version. The browser sends `/extract` to Vite, which proxies to Python. The campus simulator calls four same-origin `/api` routes served by the Vite server. Vite preview also exposes those routes. A static deployment needs a server to host the routes and proxy extraction.
+
+For separate terminals, run `npm.cmd run dev:frontend` and start `app.main:app` through Uvicorn from `backend` on port 8000. To use fixture extraction on purpose, set `$env:VITE_LUMIN_MOCK_EXTRACTION = '1'` before running `dev:frontend` or building the frontend.
 
 Use `npm run build` for the TypeScript check and production bundle.
 
@@ -15,7 +28,7 @@ LUMIN opens on the landing page. Try the walking and wheelchair preview there, t
 
 ## Import and review a plan
 
-Open **Import plan** and choose a PNG, JPEG or WebP file. The demo overlays fixture walls, doors, a room and an obstacle on the image. Choose a reference wall and enter its known length to set scale. Select a feature to edit its pixel coordinates and mark it verified. The image and edits stay in browser memory for the current page. Select **LUMIN** in the header to open the product overview.
+Open **Import plan** and choose a PNG, JPEG or WebP file. The extraction service overlays wall candidates on the image for review. The demo picker includes four synthetic layouts and the [IIIT Delhi Lecture Hall Complex second-floor reference drawing](https://www.iiitd.ac.in/sites/default/files/docs/tenders/2025/HVAC%20WORKS%20FOR%202ND%20AND%203RD%20FLOOR%20OF%20LHC%20FOR%20PLACEMENT%20INTERVIEW%20ROOMS.pdf#page=54). Choose a reference wall and enter its known length to set scale. Select a feature to edit its pixel coordinates and mark it verified. The image and edits stay in browser memory for the current page. Select **LUMIN** in the header to open the product overview.
 
 Use the moon or sun button in the header to switch between light and dark modes. The preference is saved in this browser. Both modes keep a light drawing surface for the plan.
 
@@ -30,12 +43,12 @@ In **2D**, drag to pan, zoom with the wheel or controls, and double-click a camp
 ## Run checks
 
 ```powershell
-node --test tests/import.test.mjs
+node --test tests/import.test.mjs tests/liveExtractor.test.mjs
 node tests/browser.mjs
 npm run build
 ```
 
-The browser runner uses Node.js 22+ and installed Chromium and starts its own localhost Vite server. Set `LUMIN_CHROME` if Chromium is installed in a custom location and `LUMIN_SCREENSHOTS` to save screenshots. It uses a fresh browser profile and generated fixture image.
+The browser runner uses Node.js 22+ and installed Chromium and starts its own localhost Vite server. Set `LUMIN_CHROME` if Chromium is installed in a custom location and `LUMIN_SCREENSHOTS` to save screenshots. It uses a fresh browser profile and a generated floor plan. Start the backend before running the browser checks in live mode.
 
 ## Frontend schedule for a 12-hour hackathon
 

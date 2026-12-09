@@ -1,7 +1,7 @@
 import { ImagePlus, ScanLine } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { extractPlan, imageTypes } from "../api/extractPlan";
+import { extractPlan, imageTypes, useMockExtraction } from "../api/extractPlan";
 import { replaceFeature, toFloorPlan, updateFeature, validateExtraction } from "../spatial/extraction";
 import type { ExtractedFeature, Extraction } from "../spatial/extraction";
 import { segmentBetween } from "../spatial/renderGeometry";
@@ -10,6 +10,13 @@ import type { Point } from "../types/spatial";
 import PlanViewport from "./PlanViewport";
 
 const noAction = () => {};
+const demos = [
+  { file: "01-corner-apartment.png", name: "Corner apartment" },
+  { file: "02-courtyard-museum.png", name: "Courtyard museum" },
+  { file: "03-outpatient-clinic.png", name: "Outpatient clinic" },
+  { file: "04-warehouse-dispatch.png", name: "Warehouse dispatch" },
+  { file: "05-iiitd-lhc-second-floor.png", name: "IIIT Delhi LHC, second floor" },
+];
 const names = { detected: "Detected", inferred: "Inferred", corrected: "Manually corrected" };
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : "Could not open the plan.";
 
@@ -33,15 +40,25 @@ export default function ImportWorkspace() {
     if (objectUrl.current) URL.revokeObjectURL(objectUrl.current);
   }, []);
 
-  async function open(file: File) {
+  async function open(input: File | string) {
     job.current?.abort();
     const controller = new AbortController();
     job.current = controller;
-    const url = URL.createObjectURL(file);
+    let url: string | undefined;
     setBusy(true);
     setError("");
     setFeedback("");
     try {
+      let file: File;
+      if (typeof input === "string") {
+        const response = await fetch(`${import.meta.env.BASE_URL}demo-plans/${input}`, { signal: controller.signal });
+        if (!response.ok) throw new Error("Could not load the demo floor plan.");
+        file = new File([await response.blob()], input, { type: "image/png" });
+      } else {
+        file = input;
+      }
+      controller.signal.throwIfAborted();
+      url = URL.createObjectURL(file);
       const result = await extractPlan(file, url, controller.signal);
       if (objectUrl.current) URL.revokeObjectURL(objectUrl.current);
       objectUrl.current = url;
@@ -52,7 +69,7 @@ export default function ImportWorkspace() {
       setRevision((value) => value + 1);
       setFeedback(result.features.length ? "Geometry ready for review." : "No geometry found. Add a wall to start correcting the plan.");
     } catch (error) {
-      URL.revokeObjectURL(url);
+      if (url) URL.revokeObjectURL(url);
       if (!controller.signal.aborted) setError(errorMessage(error));
     } finally {
       if (!controller.signal.aborted) setBusy(false);
@@ -119,8 +136,19 @@ export default function ImportWorkspace() {
             event.currentTarget.value = "";
             if (file) void open(file);
           }} />
-        <p className="muted-text">PNG, JPEG or WebP, up to 15 MB. Mock extraction overlays sample geometry on your image.</p>
-        <p className="muted-text" role="status">{busy ? "Preparing mock geometry…" : feedback}</p>
+        <label className="field-label">Try a demo plan
+          <select defaultValue="" onChange={(event) => {
+            const file = event.currentTarget.value;
+            event.currentTarget.value = "";
+            if (file) void open(file);
+          }}>
+            <option value="" disabled>Choose a demo plan</option>
+            {demos.map(({ file, name }) => <option key={file} value={file}>{name}</option>)}
+          </select>
+        </label>
+        <p className="muted-text">PNG, JPEG or WebP, up to 15 MB.
+          {useMockExtraction && " Offline demo mode overlays sample geometry on your image."}</p>
+        <p className="muted-text" role="status">{busy ? "Extracting floor plan geometry…" : feedback}</p>
         {error && <p className="import-error" role="alert">{error}</p>}
       </div>
     </section>
