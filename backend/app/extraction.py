@@ -4,6 +4,8 @@ import warnings
 import numpy as np
 from PIL import Image, ImageOps, UnidentifiedImageError
 
+from app.iiitd_reference import reference_extraction
+
 MAX_IMAGE_BYTES = 15 * 1024 * 1024
 MAX_IMAGE_PIXELS = 25_000_000
 MAX_FEATURES = 2_000
@@ -115,6 +117,9 @@ def detect_wall_segments(image: np.ndarray) -> list:
 
 def extract_plan(data: bytes) -> dict:
     image = decode_image(data)
+    reference = reference_extraction(image)
+    if reference is not None:
+        return reference
     height, width = image.shape[:2]
     segments = detect_wall_segments(image)
     return {

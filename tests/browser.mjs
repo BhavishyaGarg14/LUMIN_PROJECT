@@ -266,10 +266,24 @@ try {
     await setValue(demoChooser, "05-iiitd-lhc-second-floor.png");
     await visible(".import-map .map-header", "05-iiitd-lhc-second-floor.png");
     await visible(".import-source [role=status]", "Geometry ready");
+    await visible(".import-map .plan-metadata", "Traced reference");
     assert.ok(await evaluate("document.querySelectorAll('.import-map .extracted-hit').length > 30"),
-      "IIIT Delhi color plan renders detected walls over the source");
+      "IIIT Delhi reference renders walls over the source");
+    await size(1440, 900);
+    await click("3D", ".import-map");
+    await until(() => evaluate(`[...document.querySelectorAll('.volume-room-labels button')].some(
+      el => el.textContent === 'Lecture Room 03' && getComputedStyle(el).visibility === 'visible')`),
+      "projected 3D lecture room label");
+    assert.equal(await evaluate("document.querySelectorAll('.volume-room-labels button').length"), 9);
+    await click("Lecture Room 03", ".volume-room-labels");
+    await visible(".volume-caption", "Lecture Room 03");
+    await shot("iiitd-3d");
+    await click("Room labels", ".volume-camera");
+    assert.equal(await evaluate("!!document.querySelector('.volume-room-labels')"), false);
+    await click("Room labels", ".volume-camera");
+    await click("2D", ".import-map");
     await visible(".api-badge", "Live extraction");
-    console.log("PASS IIIT Delhi demo imports through OpenCV and renders a wall overlay");
+    console.log("PASS IIIT Delhi reference imports and displays selectable 3D room labels");
   }
   await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
   await click("Accessibility");

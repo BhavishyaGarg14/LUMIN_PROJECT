@@ -1,5 +1,5 @@
 import { useGSAP } from "@gsap/react";
-import { Canvas, useThree } from "@react-three/fiber";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { Focus, Minus, Plus, RotateCcw, RotateCw } from "lucide-react";
@@ -9,7 +9,7 @@ import { OrthographicCamera, PerspectiveCamera, Vector3 } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import PlanScene from "./PlanScene";
 import type { PlanSceneProps } from "./PlanScene";
-import type { Point } from "../types/spatial";
+import type { Point, Room } from "../types/spatial";
 import { segmentBetween } from "../spatial/renderGeometry";
 
 gsap.registerPlugin(useGSAP, ScrollTrigger);
@@ -17,8 +17,8 @@ gsap.registerPlugin(useGSAP, ScrollTrigger);
 type CameraAction = "left" | "right" | "closer" | "farther" | "reset" | "focus";
 type CameraDispatch = RefObject<((action: CameraAction, point?: Point) => void) | null>;
 
-function SceneCamera({ center, span, dispatch, onUnavailable, topDown }: {
-  center: Point; span: number; dispatch: CameraDispatch; onUnavailable: () => void; topDown: boolean;
+function SceneCamera({ center, span, dispatch, onUnavailable, topDown, cutaway }: {
+  center: Point; span: number; dispatch: CameraDispatch; onUnavailable: () => void; topDown: boolean; cutaway: boolean;
 }) {
   const { camera, gl, invalidate, size } = useThree();
   useEffect(() => {
@@ -27,6 +27,7 @@ function SceneCamera({ center, span, dispatch, onUnavailable, topDown }: {
     const target = new Vector3(center[0], 0, center[1]);
     const fit = Math.max(1, size.height / Math.max(1, size.width));
     const initialOffset = topDown ? new Vector3(0, span * 1.6, span * .001)
+      : cutaway ? new Vector3(span * .38, span * .94, span * .66).multiplyScalar(fit * 1.15)
       : new Vector3(span * .78, span * 1.05, span * .9).multiplyScalar(fit * 1.35);
     const initialZoom = topDown ? Math.min(size.width, size.height) / (span * 1.4) : 1;
     const up = new Vector3(0, 1, 0);
@@ -104,7 +105,59 @@ function SceneCamera({ center, span, dispatch, onUnavailable, topDown }: {
       controls.dispose();
       gl.domElement.removeEventListener("webglcontextlost", onContextLost);
     };
-  }, [camera, center, dispatch, gl, invalidate, onUnavailable, size.height, size.width, span, topDown]);
+  }, [camera, center, dispatch, gl, invalidate, onUnavailable, size.height, size.width, span, topDown, cutaway]);
+  return null;
+}
+
+function ProjectRoomLabels({ layer, rooms, wallHeight, selectedId }: {
+  layer: RefObject<HTMLDivElement | null>; rooms: Room[]; wallHeight: number; selectedId: string;
+}) {
+  const position = useMemo(() => new Vector3(), []);
+  useFrame(({ camera, size }) => {
+    const labels = layer.current?.children;
+    if (!labels) return;
+    camera.updateMatrixWorld();
+    const placed: { left: number; right: number; top: number; bottom: number }[] = [];
+    const order = rooms.map((room, index) => ({ room, index }));
+    order.sort((a, b) => Number(b.room.id === selectedId) - Number(a.room.id === selectedId));
+    for (const { room: { labelPoint: [x, y] }, index } of order) {
+      const label = labels[index]?.firstElementChild;
+      const leader = labels[index]?.lastElementChild;
+      if (!(label instanceof HTMLButtonElement) || !(leader instanceof HTMLElement)) continue;
+      label.style.visibility = leader.style.visibility = "hidden";
+      position.set(x, wallHeight + 0.05, y).project(camera);
+      if (Math.abs(position.x) >= 1 || Math.abs(position.y) >= 1 || Math.abs(position.z) >= 1) continue;
+
+      const centerX = (position.x + 1) * size.width / 2;
+      const anchorY = (1 - position.y) * size.height / 2;
+      const halfWidth = label.offsetWidth / 2 + 2;
+      const halfHeight = label.offsetHeight / 2 + 2;
+      const step = halfHeight * 2;
+      const left = centerX - halfWidth;
+      const right = centerX + halfWidth;
+      if (left < 4 || right > size.width - 4) continue;
+
+      for (const offset of [0, -step, step, -2 * step, 2 * step, -3 * step, 3 * step]) {
+        const centerY = anchorY + offset;
+        const top = centerY - halfHeight;
+        const bottom = centerY + halfHeight;
+        if (top < 4 || bottom > size.height - 48
+          || placed.some((box) => left < box.right && right > box.left && top < box.bottom && bottom > box.top)) continue;
+
+        placed.push({ left, right, top, bottom });
+        label.style.left = `${centerX}px`;
+        label.style.top = `${centerY}px`;
+        label.style.visibility = "visible";
+        if (offset !== 0) {
+          leader.style.left = label.style.left;
+          leader.style.top = `${Math.min(anchorY, centerY)}px`;
+          leader.style.height = `${Math.abs(offset)}px`;
+          leader.style.visibility = "visible";
+        }
+        break;
+      }
+    }
+  });
   return null;
 }
 
@@ -112,14 +165,19 @@ export default function FloorPlan3D({ onUnavailable, selectedName, ...scene }: O
   onUnavailable: () => void; selectedName?: string;
 }) {
   const preview = !!scene.features;
-  const [wallHeight, setWallHeight] = useState(1.2);
+  const cutaway = !!scene.geometry.displayFootprint;
+  const rooms = scene.geometry.roomDirectory;
+  const [wallHeight, setWallHeight] = useState(cutaway ? 0.8 : 1.2);
+  const [showLabels, setShowLabels] = useState(true);
+  const labelLayer = useRef<HTMLDivElement>(null);
   const [topDown, setTopDown] = useState(false);
   const cameraDispatch: CameraDispatch = useRef(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
+  const footprint = scene.geometry.displayFootprint ?? scene.geometry.boundary;
   const bounds = useMemo(() => {
-    const xs = scene.geometry.boundary.map(([x]) => x);
-    const ys = scene.geometry.boundary.map(([, y]) => y);
+    const xs = footprint.map(([x]) => x);
+    const ys = footprint.map(([, y]) => y);
     const left = Math.min(...xs);
     const right = Math.max(...xs);
     const top = Math.min(...ys);
@@ -128,7 +186,7 @@ export default function FloorPlan3D({ onUnavailable, selectedName, ...scene }: O
       center: [(left + right) / 2, (top + bottom) / 2] as [number, number],
       span: Math.max(1, right - left, bottom - top),
     };
-  }, [scene.geometry.boundary]);
+  }, [footprint]);
   const wall = scene.geometry.walls.find(({ id }) => id === scene.selectedId);
   const obstacle = scene.geometry.obstacles.find(({ id }) => id === scene.selectedId);
   const selectedPoint = scene.geometry.roomDirectory.find(({ id }) => id === scene.selectedId)?.labelPoint
@@ -157,10 +215,17 @@ export default function FloorPlan3D({ onUnavailable, selectedName, ...scene }: O
           gl={{ antialias: true, alpha: true, powerPreference: "low-power" }}
           camera={{ fov: 45, near: 0.05, far: bounds.span * 20, position: [0, bounds.span, bounds.span] }}
           fallback="This browser does not support the 3D canvas.">
-          <SceneCamera {...bounds} dispatch={cameraDispatch} onUnavailable={onUnavailable} topDown={topDown} />
+          <SceneCamera {...bounds} dispatch={cameraDispatch} onUnavailable={onUnavailable} topDown={topDown} cutaway={cutaway} />
           <PlanScene {...scene} wallHeight={wallHeight} />
+          {showLabels && rooms.length > 0 && <ProjectRoomLabels layer={labelLayer} rooms={rooms} wallHeight={wallHeight} selectedId={scene.selectedId} />}
         </Canvas>
       </div>
+      {showLabels && rooms.length > 0 && <div ref={labelLayer} className="volume-room-labels" aria-label="Rooms in the 3D plan">
+        {rooms.map(({ id, name }) => <div key={id}>
+          <button type="button" aria-pressed={scene.selectedId === id} onClick={() => scene.onInspect(id)}>{name}</button>
+          <span aria-hidden="true" className="volume-room-leader" />
+        </div>)}
+      </div>}
       <div className="volume-caption">
         <span>{preview ? "Geometry preview" : "Cutaway"}</span>
         {selectedName && <strong>{selectedName}</strong>}
@@ -173,6 +238,7 @@ export default function FloorPlan3D({ onUnavailable, selectedName, ...scene }: O
           <output aria-hidden="true">{scene.geometry.scaleConfirmed ? `${wallHeight.toFixed(1)} m` : "Relative"}</output>
         </label>
         <div className="volume-camera" role="group" aria-label="Camera controls">
+          {rooms.length > 0 && <button type="button" aria-pressed={showLabels} onClick={() => setShowLabels((value) => !value)}>Room labels</button>}
           <button type="button" disabled={topDown} aria-label="Rotate left" title="Rotate left" onClick={() => cameraDispatch.current?.("left")}><RotateCcw size={15} /></button>
           <button type="button" disabled={topDown} aria-label="Rotate right" title="Rotate right" onClick={() => cameraDispatch.current?.("right")}><RotateCw size={15} /></button>
           <button type="button" aria-label="Zoom in" title="Zoom in" onClick={() => cameraDispatch.current?.("closer")}><Plus size={16} /></button>

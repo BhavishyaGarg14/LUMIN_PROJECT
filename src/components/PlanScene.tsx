@@ -124,6 +124,7 @@ const markerColors = {
 };
 
 export default function PlanScene({ geometry, profile, heatmap, route, statuses, selectedId, wallHeight, onInspect, features, highlightedIds }: PlanSceneProps) {
+  const cutaway = !!geometry.displayFootprint;
   const segments = useMemo(() => geometry.walls.flatMap((wall) =>
     splitWall(wall, geometry).map(([start, end], index) => ({ key: `${wall.id}-${index}`, id: wall.id, start, end }))), [geometry]);
   const wallsById = useMemo(() => new Map(geometry.walls.map((wall) => [wall.id, wall])), [geometry.walls]);
@@ -131,6 +132,7 @@ export default function PlanScene({ geometry, profile, heatmap, route, statuses,
   const color = (id: string, fallback: string) => {
     if (id === selectedId) return "#45ae9b";
     if (highlightedIds?.includes(id)) return "#a57335";
+    if (cutaway) return fallback;
     const feature = featuresById.get(id);
     return feature ? featureColor[feature.verified ? "verified" : feature.origin] : fallback;
   };
@@ -147,13 +149,13 @@ export default function PlanScene({ geometry, profile, heatmap, route, statuses,
       <ambientLight intensity={1.65} />
       <directionalLight position={[-5, 13, -6]} intensity={2} />
       <directionalLight position={[14, 8, 10]} intensity={0.55} />
-      <Footprint points={geometry.boundary} color="#aab7b1" height={0.3} elevation={-0.3} />
+      <Footprint points={geometry.displayFootprint ?? geometry.boundary} color="#aab7b1" height={0.3} elevation={-0.3} />
       {geometry.roomDirectory.map((room) => (
-        <Footprint key={room.id} points={room.bounds} color={color(room.id, "#e1e6df")} elevation={0.012} onClick={inspect(room.id)} />
+        <Footprint key={room.id} points={room.bounds} color={color(room.id, cutaway ? "#d9e9e2" : "#e1e6df")} elevation={0.012} onClick={inspect(room.id)} />
       ))}
       {heatmap && <HeatLayer heatmap={heatmap} boundary={geometry.boundary} />}
       {segments.map(({ key, id, start, end }) => (
-        <Segment key={key} start={start} end={end} height={wallHeight} width={0.14} elevation={wallHeight / 2}
+        <Segment key={key} start={start} end={end} height={wallHeight} width={cutaway ? 0.09 : 0.14} elevation={wallHeight / 2}
           color={color(id, "#778e8d")} onClick={features ? inspect(id) : undefined} />
       ))}
       {geometry.doors.map((door) => {
@@ -182,7 +184,7 @@ export default function PlanScene({ geometry, profile, heatmap, route, statuses,
           <meshBasicMaterial color={index ? "#057c72" : "#ffffff"} />
         </mesh>
       ))}
-      {markers.map(({ id, point: [x, y], status, desk }) => (
+      {!cutaway && markers.map(({ id, point: [x, y], status, desk }) => (
         <mesh key={id} position={[x, desk ? 0.31 : 0.09, y]}
           onClick={inspect(id)}>
           <cylinderGeometry args={[id === selectedId ? 0.31 : 0.21, 0.23, desk ? 0.55 : 0.14, desk ? 4 : 16]} />

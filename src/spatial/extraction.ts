@@ -15,6 +15,8 @@ export interface Extraction {
   schemaVersion: 1;
   image: { width: number; height: number };
   metresPerPixel: number | null;
+  source?: "reference_trace";
+  footprint?: Point[];
   features: ExtractedFeature[];
 }
 
@@ -28,6 +30,18 @@ export function validateExtraction(value: unknown, width: number, height: number
   if (!record(value) || value.schemaVersion !== 1 || !record(value.image)
     || value.image.width !== width || value.image.height !== height) {
     throw new Error("Extraction does not match the source image or schema version.");
+  }
+  const pointInImage = (point: unknown): point is Point =>
+    Array.isArray(point) && point.length === 2 && finite(point[0]) && finite(point[1])
+    && point[0] >= 0 && point[0] <= width && point[1] >= 0 && point[1] <= height;
+  const area = (points: Point[]) => points.reduce((total, [x, y], index) => {
+    const [nextX, nextY] = points[(index + 1) % points.length];
+    return total + x * nextY - y * nextX;
+  }, 0);
+  const footprint = value.footprint;
+  if (footprint !== undefined && (!Array.isArray(footprint) || footprint.length < 3 || footprint.length > 256
+    || !footprint.every(pointInImage) || Math.abs(area(footprint)) < 0.001)) {
+    throw new Error("The reference floor outline is invalid.");
   }
   const scale = value.metresPerPixel;
   if (scale !== null && (!finite(scale) || scale <= 0 || Math.max(width, height) * scale > 10_000)) {
@@ -46,17 +60,11 @@ export function validateExtraction(value: unknown, width: number, height: number
     }
     const line = item.kind === "wall" || item.kind === "door";
     if (!Array.isArray(item.points) || (line ? item.points.length !== 2 : item.points.length < 3)
-      || item.points.length > 256 || !item.points.every((point): point is Point =>
-        Array.isArray(point) && point.length === 2 && finite(point[0]) && finite(point[1])
-        && point[0] >= 0 && point[0] <= width && point[1] >= 0 && point[1] <= height)) {
+      || item.points.length > 256 || !item.points.every(pointInImage)) {
       throw new Error(`Check the points for ${item.id}. Coordinates must be within the image.`);
     }
     const points: Point[] = item.points;
-    const area = points.reduce((total, [x, y], index) => {
-      const [nextX, nextY] = points[(index + 1) % points.length];
-      return total + x * nextY - y * nextX;
-    }, 0);
-    if (line ? segmentBetween(points[0], points[1]).length < 0.001 : Math.abs(area) < 0.001) {
+    if (line ? segmentBetween(points[0], points[1]).length < 0.001 : Math.abs(area(points)) < 0.001) {
       throw new Error(`Geometry for ${item.id} has no usable length or area.`);
     }
     ids.add(item.id);
@@ -76,7 +84,11 @@ export function validateExtraction(value: unknown, width: number, height: number
       return Math.abs((px - x) * uy - (py - y) * ux) > 0.01 || along < -0.01 || along > length + 0.01;
     })) throw new Error(`Door ${door.id} must lie on its host wall. Update the wall and its doors together.`);
   }
-  return { schemaVersion: 1, image: { width, height }, metresPerPixel: scale, features };
+  return {
+    schemaVersion: 1, image: { width, height }, metresPerPixel: scale, features,
+    ...(value.source === "reference_trace" && { source: value.source }),
+    ...(footprint && { footprint }),
+  };
 }
 
 export function updateFeature(feature: ExtractedFeature, points: Point[]): ExtractedFeature {
@@ -108,6 +120,7 @@ export function toFloorPlan(extraction: Extraction, geometryRevision: number): F
     version: "1.0", units: "metres", geometryRevision, scaleConfirmed: extraction.metresPerPixel !== null,
     geometryConfirmed: extraction.features.length > 0 && extraction.features.every(({ verified }) => verified),
     boundary: [[0, 0], [width * scale, 0], [width * scale, height * scale], [0, height * scale]],
+    ...(extraction.footprint && { displayFootprint: extraction.footprint.map(point) }),
     walls: [], doors: [], obstacles: [], roomDirectory: [], desks: [], destinations: [], exits: [],
     entrance: { id: "", name: "", point: [0, 0] },
   };

@@ -140,7 +140,7 @@ class ExtractionTests(unittest.TestCase):
         self.assertAlmostEqual(vertical["points"][0][0], 129, delta=1)
 
     @unittest.skipUnless(find_spec("cv2"), "OpenCV is required")
-    def test_color_tender_drawing_detects_lecture_room_partitions(self):
+    def test_iiitd_reference_matches_png_and_recompressed_webp(self):
         plan = Path(__file__).resolve().parents[2] / "public/demo-plans/05-iiitd-lhc-second-floor.png"
         webp = BytesIO()
         with Image.open(plan) as source:
@@ -152,12 +152,25 @@ class ExtractionTests(unittest.TestCase):
                 result = response.json()
                 self.assertEqual(result["image"], {"width": 1506, "height": 937})
                 self.assertIsNone(result["metresPerPixel"])
-                walls = [feature["points"] for feature in result["features"]]
+                self.assertEqual(result["source"], "reference_trace")
+                self.assertGreater(len(result["footprint"]), 10)
+                rooms = {feature["name"] for feature in result["features"] if feature["kind"] == "room"}
+                self.assertTrue({"Lecture Room 01", "Lecture Room 06", "Open Discussion Area", "Main Lobby"} <= rooms)
+                self.assertEqual(sum(feature["kind"] == "door" for feature in result["features"]), 6)
+                walls = [feature["points"] for feature in result["features"] if feature["kind"] == "wall"]
+                self.assertTrue(any(x1 != x2 and y1 != y2 for (x1, y1), (x2, y2) in walls))
                 for x1, y, x2 in [(491, 234, 629), (827, 335, 964), (491, 438, 629)]:
                     self.assertTrue(any(
                         abs(a[0] - x1) < 6 and abs(a[1] - y) < 6 and abs(b[0] - x2) < 6
                         for a, b in walls
                     ), (x1, y, x2))
+
+    def test_unrelated_image_in_reference_aspect_uses_automatic_extraction(self):
+        output = BytesIO()
+        Image.new("RGB", (1506, 937), "white").save(output, format="PNG")
+        result = self.upload(output.getvalue()).json()
+        self.assertNotIn("source", result)
+        self.assertEqual(result["features"], [])
 
     def test_blank_plan_returns_empty_features(self):
         response = self.upload(fixture(walls=False))

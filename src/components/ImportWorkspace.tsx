@@ -65,7 +65,8 @@ export default function ImportWorkspace() {
       setSource({ name: file.name, url });
       setExtraction(result);
       setReferenceId("");
-      setSelectedId(result.features[0]?.id ?? "");
+      setSelectedId(result.features.find(({ kind }) => result.source === "reference_trace" && kind === "room")?.id
+        ?? result.features[0]?.id ?? "");
       setRevision((value) => value + 1);
       setFeedback(result.features.length ? "Geometry ready for review." : "No geometry found. Add a wall to start correcting the plan.");
     } catch (error) {
@@ -156,7 +157,8 @@ export default function ImportWorkspace() {
     <section className="map-panel import-map" aria-label="Geometry preview" aria-busy={busy}>
       <div className="map-header">
         <div><h2>Geometry preview</h2>{source && <p className="muted-text">{source.name}</p>}</div>
-        {geometry && <span className="plan-metadata">{geometry.scaleConfirmed ? "Calibrated scale" : "Uncalibrated scale"}</span>}
+        {geometry && <span className="plan-metadata">{extraction?.source === "reference_trace" && "Traced reference · "}
+          {geometry.scaleConfirmed ? "Calibrated scale" : "Uncalibrated scale"}</span>}
       </div>
       {geometry && extraction ? <>
         <PlanViewport key={source?.url} geometry={geometry} profile={MOBILITY_PROFILES.walking} selectedId={selectedId}

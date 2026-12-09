@@ -16,6 +16,8 @@
     "metresPerPixel": {
       "anyOf": [{ "type": "null" }, { "type": "number", "exclusiveMinimum": 0 }]
     },
+    "source": { "const": "reference_trace" },
+    "footprint": { "type": "array", "minItems": 3, "maxItems": 256, "items": { "$ref": "#/$defs/point" } },
     "features": {
       "type": "array",
       "maxItems": 2000,
