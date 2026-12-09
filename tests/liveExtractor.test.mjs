@@ -28,12 +28,20 @@ test("surfaces structured API errors and handles non-JSON proxy errors", async (
     Response.json({ message: "Choose a readable floor plan image." }, { status: 422 }));
   await assert.rejects(backendError(file, dimensions), /Choose a readable floor plan image/);
   const proxyError = createLiveExtractor("/extract", async () =>
-    new Response("<html>proxy error</html>", { status: 502 }));
-  await assert.rejects(proxyError(file, dimensions), /HTTP 502/);
+    new Response("<html>proxy error</html>", { status: 502, headers: { "content-type": "text/html" } }));
+  await assert.rejects(proxyError(file, dimensions), /HTTP 502.*text\/html/);
+});
+
+test("reports a successful HTML fallback as a misrouted extraction endpoint", async () => {
+  const htmlFallback = createLiveExtractor("/extract", async () =>
+    new Response("<!doctype html>", { headers: { "content-type": "text/html" } }));
+  await assert.rejects(htmlFallback(file, dimensions),
+    /invalid response.*Expected JSON, received text\/html.*\/extract is routed to the extraction backend/i);
 });
 
 test("rejects invalid JSON and reports transport failures", async () => {
-  const invalidJson = createLiveExtractor("/extract", async () => new Response("invalid"));
+  const invalidJson = createLiveExtractor("/extract", async () =>
+    new Response("invalid", { headers: { "content-type": "application/json" } }));
   await assert.rejects(invalidJson(file, dimensions), /invalid response/);
   const offline = createLiveExtractor("/extract", async () => { throw new TypeError("offline"); });
   await assert.rejects(offline(file, dimensions), /Could not reach/);
@@ -47,7 +55,10 @@ test("preserves cancellation during the request or response read", async () => {
       throw controller.signal.reason;
     };
     const extract = createLiveExtractor("/extract", async () => {
-      if (duringResponse) return { json: abort };
+      if (duringResponse) return {
+        headers: new Headers({ "content-type": "application/json" }),
+        json: abort,
+      };
       abort();
     });
     await assert.rejects(extract(file, dimensions, controller.signal), { name: "AbortError" });

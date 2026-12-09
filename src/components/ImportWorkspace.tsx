@@ -79,7 +79,11 @@ export default function ImportWorkspace() {
       let file: File;
       if (typeof input === "string") {
         const response = await fetch(`${import.meta.env.BASE_URL}demo-plans/${encodeURIComponent(input)}`, { signal: controller.signal });
-        if (!response.ok) throw new Error("Could not load the demo floor plan.");
+        if (!response.ok) throw new Error(`Could not load the demo floor plan (HTTP ${response.status}).`);
+        const contentType = response.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase();
+        if (contentType !== "image/png") {
+          throw new Error(`The demo floor plan endpoint returned ${contentType || "no content type"} instead of an image. Check that the demo asset path is served correctly.`);
+        }
         file = new File([await response.blob()], input, { type: "image/png" });
       } else {
         file = input;

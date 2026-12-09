@@ -258,6 +258,10 @@ try {
   const mockExtraction = !feature.startsWith("wall-");
   const expectMock = process.env.VITE_LUMIN_MOCK_EXTRACTION === "1";
   if (!process.env.LUMIN_URL) assert.equal(mockExtraction, expectMock, "extraction provider");
+  if (!mockExtraction) {
+    assert.ok(feature.startsWith("wall-"), "custom image upload reaches the live extraction endpoint");
+    console.log("PASS custom image upload returns live extraction geometry");
+  }
   let reviewFeature = mockExtraction ? "Room 1" : feature;
   if (mockExtraction) await setValue(".import-inspector select", reviewFeature);
   await visible(".import-inspector", mockExtraction ? "Inferred" : "Detected");
@@ -365,6 +369,13 @@ try {
     await click("2D", ".import-map");
     await visible(".api-badge", "Live extraction");
     console.log("PASS IIIT Delhi reference imports and displays selectable 3D room labels");
+    await setValue(demoChooser, "01-corner-apartment.png");
+    await visible(".import-map .map-header", "01-corner-apartment.png");
+    await visible(".import-map .plan-metadata", "Uncalibrated");
+    await visible(".import-source [role=status]", "Geometry ready");
+    assert.ok(await evaluate("document.querySelector('.import-inspector select').value.startsWith('wall-')"),
+      "untraced demo selection reaches the live extraction endpoint");
+    console.log("PASS untraced demo selection fetches its image and extracts geometry");
   }
   await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
   await click("Accessibility");

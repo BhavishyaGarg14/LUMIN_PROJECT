@@ -3,14 +3,20 @@ type ImageDimensions = Readonly<{ width: number; height: number }>;
 const requestFailedMessage = "Could not reach the floor plan extraction service.";
 const invalidResponseMessage = "The floor plan extraction service returned an invalid response.";
 
-function errorMessage(payload: unknown, status: number): string {
+function isJson(contentType: string | null): boolean {
+  const mediaType = contentType?.split(";", 1)[0].trim().toLowerCase();
+  return mediaType === "application/json" || Boolean(mediaType?.endsWith("+json"));
+}
+
+function errorMessage(payload: unknown, status: number, contentType: string | null): string {
   if (typeof payload === "object" && payload !== null && "message" in payload) {
     const message = payload.message;
     if (typeof message === "string" && message.trim() && message.length <= 240) {
       return message;
     }
   }
-  return `The floor plan extraction service returned an error (HTTP ${status}).`;
+  const received = contentType?.split(";", 1)[0].trim().toLowerCase() || "no content type";
+  return `The floor plan extraction service returned an error (HTTP ${status}, received ${received}).`;
 }
 
 /** Returns untrusted JSON for the existing extraction validator. */
@@ -34,6 +40,13 @@ export function createLiveExtractor(
       throw new Error(requestFailedMessage, { cause: error });
     }
 
+    const contentType = response.headers.get("content-type");
+    if (!isJson(contentType)) {
+      if (!response.ok) throw new Error(errorMessage(undefined, response.status, contentType));
+      const received = contentType?.split(";", 1)[0].trim().toLowerCase() || "no content type";
+      throw new Error(`${invalidResponseMessage} Expected JSON, received ${received}. Check that /extract is routed to the extraction backend; static hosting alone does not provide this endpoint.`);
+    }
+
     let payload: unknown;
     try {
       payload = await response.json();
@@ -41,7 +54,7 @@ export function createLiveExtractor(
       if (signal?.aborted) throw error;
       if (response.ok) throw new Error(invalidResponseMessage, { cause: error });
     }
-    if (!response.ok) throw new Error(errorMessage(payload, response.status));
+    if (!response.ok) throw new Error(errorMessage(payload, response.status, contentType));
     return payload;
   };
 }
