@@ -300,7 +300,7 @@ try {
   await size(1440, 900);
   await click("Dark mode");
   assert.equal(await evaluate("document.querySelector('.app-shell').dataset.theme"), "dark");
-  assert.equal(await evaluate("getComputedStyle(document.querySelector('.kpi dd')).color"), "rgb(112, 219, 201)");
+  assert.equal(await evaluate("getComputedStyle(document.querySelector('.kpi dd')).color"), "rgb(45, 212, 191)");
   await shot("workspace-dark");
   const themePage = await evaluate("performance.timeOrigin");
   await send("Page.reload");
