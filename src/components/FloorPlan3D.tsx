@@ -1,0 +1,188 @@
+import { useGSAP } from "@gsap/react";
+import { Canvas, useThree } from "@react-three/fiber";
+import gsap from "gsap";
+import { ScrollTrigger } from "gsap/ScrollTrigger";
+import { Focus, Minus, Plus, RotateCcw, RotateCw } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { RefObject } from "react";
+import { OrthographicCamera, PerspectiveCamera, Vector3 } from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import PlanScene from "./PlanScene";
+import type { PlanSceneProps } from "./PlanScene";
+import type { Point } from "../types/spatial";
+import { segmentBetween } from "../spatial/renderGeometry";
+
+gsap.registerPlugin(useGSAP, ScrollTrigger);
+
+type CameraAction = "left" | "right" | "closer" | "farther" | "reset" | "focus";
+type CameraDispatch = RefObject<((action: CameraAction, point?: Point) => void) | null>;
+
+function SceneCamera({ center, span, dispatch, onUnavailable, topDown }: {
+  center: Point; span: number; dispatch: CameraDispatch; onUnavailable: () => void; topDown: boolean;
+}) {
+  const { camera, gl, invalidate, size } = useThree();
+  useEffect(() => {
+    if (!(camera instanceof OrthographicCamera || camera instanceof PerspectiveCamera)) return;
+    const controls = new OrbitControls(camera, gl.domElement);
+    const target = new Vector3(center[0], 0, center[1]);
+    const fit = Math.max(1, size.height / Math.max(1, size.width));
+    const initialOffset = topDown ? new Vector3(0, span * 1.6, span * .001)
+      : new Vector3(span * .78, span * 1.05, span * .9).multiplyScalar(fit * 1.35);
+    const initialZoom = topDown ? Math.min(size.width, size.height) / (span * 1.4) : 1;
+    const up = new Vector3(0, 1, 0);
+    controls.enableDamping = false;
+    controls.enableRotate = !topDown;
+    controls.minPolarAngle = topDown ? 0.0001 : 0.18;
+    controls.maxPolarAngle = Math.PI / 2.32;
+    controls.minZoom = initialZoom * 0.65;
+    controls.maxZoom = initialZoom * 3.25;
+    controls.minDistance = span * .4;
+    controls.maxDistance = initialOffset.length() * 2.5;
+    let focusTween: gsap.core.Tween | undefined;
+    const stopFocus = () => focusTween?.kill();
+
+    function reset() {
+      if (!(camera instanceof OrthographicCamera || camera instanceof PerspectiveCamera)) return;
+      controls.target.copy(target);
+      camera.position.copy(target).add(initialOffset);
+      camera.zoom = initialZoom;
+      camera.updateProjectionMatrix();
+      controls.update();
+      invalidate();
+    }
+
+    const onContextLost = (event: Event) => {
+      event.preventDefault();
+      onUnavailable();
+    };
+    const onCameraChange = () => invalidate();
+
+    gl.domElement.addEventListener("webglcontextlost", onContextLost);
+    controls.addEventListener("change", onCameraChange);
+    controls.addEventListener("start", stopFocus);
+    reset();
+    dispatch.current = (action, point) => {
+      stopFocus();
+      if (action === "reset") {
+        reset();
+        return;
+      }
+      if (action === "focus" && point) {
+        const start = controls.target.clone();
+        const destination = new Vector3(point[0], 0, point[1]);
+        const offset = camera.position.clone().sub(start);
+        const move = (fraction: number) => {
+          controls.target.lerpVectors(start, destination, fraction);
+          camera.position.copy(controls.target).add(offset);
+          controls.update();
+          invalidate();
+        };
+        if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) move(1);
+        else {
+          const progress = { value: 0 };
+          focusTween = gsap.to(progress, { value: 1, duration: .25, ease: "power2.out", onUpdate: () => move(progress.value) });
+        }
+        return;
+      }
+      if (action === "left" || action === "right") {
+        const delta = action === "left" ? Math.PI / 8 : -Math.PI / 8;
+        camera.position.sub(controls.target).applyAxisAngle(up, delta).add(controls.target);
+      } else {
+        const multiplier = action === "closer" ? 1.2 : 1 / 1.2;
+        camera.zoom = Math.min(controls.maxZoom, Math.max(controls.minZoom, camera.zoom * multiplier));
+        camera.updateProjectionMatrix();
+      }
+      controls.update();
+      invalidate();
+    };
+
+    return () => {
+      stopFocus();
+      dispatch.current = null;
+      controls.removeEventListener("change", onCameraChange);
+      controls.removeEventListener("start", stopFocus);
+      controls.dispose();
+      gl.domElement.removeEventListener("webglcontextlost", onContextLost);
+    };
+  }, [camera, center, dispatch, gl, invalidate, onUnavailable, size.height, size.width, span, topDown]);
+  return null;
+}
+
+export default function FloorPlan3D({ onUnavailable, selectedName, ...scene }: Omit<PlanSceneProps, "wallHeight"> & {
+  onUnavailable: () => void; selectedName?: string;
+}) {
+  const preview = !!scene.features;
+  const [wallHeight, setWallHeight] = useState(1.2);
+  const [topDown, setTopDown] = useState(false);
+  const cameraDispatch: CameraDispatch = useRef(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLDivElement>(null);
+  const bounds = useMemo(() => {
+    const xs = scene.geometry.boundary.map(([x]) => x);
+    const ys = scene.geometry.boundary.map(([, y]) => y);
+    const left = Math.min(...xs);
+    const right = Math.max(...xs);
+    const top = Math.min(...ys);
+    const bottom = Math.max(...ys);
+    return {
+      center: [(left + right) / 2, (top + bottom) / 2] as [number, number],
+      span: Math.max(1, right - left, bottom - top),
+    };
+  }, [scene.geometry.boundary]);
+  const wall = scene.geometry.walls.find(({ id }) => id === scene.selectedId);
+  const obstacle = scene.geometry.obstacles.find(({ id }) => id === scene.selectedId);
+  const selectedPoint = scene.geometry.roomDirectory.find(({ id }) => id === scene.selectedId)?.labelPoint
+    ?? scene.geometry.desks.find(({ id }) => id === scene.selectedId)?.point
+    ?? scene.geometry.doors.find(({ id }) => id === scene.selectedId)?.center
+    ?? (wall && segmentBetween(wall.start, wall.end).midpoint) ?? obstacle?.footprint[0];
+
+  useGSAP(() => {
+    const stage = stageRef.current;
+    const canvas = canvasRef.current;
+    if (!stage || !canvas) return;
+    const media = gsap.matchMedia();
+    media.add("(prefers-reduced-motion: no-preference)", () => {
+      gsap.from(canvas, {
+        opacity: 0.76, y: 6, duration: 0.32, ease: "power2.out", clearProps: "opacity,transform",
+        scrollTrigger: { trigger: stage, start: "top 94%", once: true },
+      });
+    });
+    return () => media.revert();
+  }, { scope: stageRef });
+
+  return (
+    <div ref={stageRef} className="volumetric-stage">
+      <div ref={canvasRef} className="volumetric-canvas" aria-hidden="true">
+        <Canvas key={String(topDown)} orthographic={topDown} frameloop="demand" dpr={[1, 1.5]}
+          gl={{ antialias: true, alpha: true, powerPreference: "low-power" }}
+          camera={{ fov: 45, near: 0.05, far: bounds.span * 20, position: [0, bounds.span, bounds.span] }}
+          fallback="This browser does not support the 3D canvas.">
+          <SceneCamera {...bounds} dispatch={cameraDispatch} onUnavailable={onUnavailable} topDown={topDown} />
+          <PlanScene {...scene} wallHeight={wallHeight} />
+        </Canvas>
+      </div>
+      <div className="volume-caption">
+        <span>{preview ? "Geometry preview" : "Cutaway"}</span>
+        {selectedName && <strong>{selectedName}</strong>}
+      </div>
+      <div className="volume-tools">
+        <label className="volume-height">
+          Wall height
+          <input type="range" min={0.6} max={2.8} step={0.1} value={wallHeight}
+            onChange={(event) => setWallHeight(event.currentTarget.valueAsNumber)} />
+          <output aria-hidden="true">{scene.geometry.scaleConfirmed ? `${wallHeight.toFixed(1)} m` : "Relative"}</output>
+        </label>
+        <div className="volume-camera" role="group" aria-label="Camera controls">
+          <button type="button" disabled={topDown} aria-label="Rotate left" title="Rotate left" onClick={() => cameraDispatch.current?.("left")}><RotateCcw size={15} /></button>
+          <button type="button" disabled={topDown} aria-label="Rotate right" title="Rotate right" onClick={() => cameraDispatch.current?.("right")}><RotateCw size={15} /></button>
+          <button type="button" aria-label="Zoom in" title="Zoom in" onClick={() => cameraDispatch.current?.("closer")}><Plus size={16} /></button>
+          <button type="button" aria-label="Zoom out" title="Zoom out" onClick={() => cameraDispatch.current?.("farther")}><Minus size={16} /></button>
+          <button type="button" onClick={() => cameraDispatch.current?.("reset")}>Reset view</button>
+          <button type="button" aria-pressed={topDown} onClick={() => setTopDown(!topDown)}>{topDown ? "Perspective" : "Top down"}</button>
+          <button type="button" aria-label="Focus selection" title="Focus selection" disabled={!selectedPoint}
+            onClick={() => cameraDispatch.current?.("focus", selectedPoint)}><Focus size={15} /></button>
+        </div>
+      </div>
+    </div>
+  );
+}
