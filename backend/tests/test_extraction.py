@@ -28,6 +28,17 @@ def fixture(image_format="PNG", orientation=None, walls=True):
 
 
 class ImageContractTests(unittest.TestCase):
+    def test_demo_rooms_and_warehouse_diagonal(self):
+        root = Path(__file__).resolve().parents[2] / "public/demo-plans"
+        for plan, count in zip(sorted(root.glob("0[1-4]*.png")), (5, 5, 11, 3), strict=True):
+            features = extract_plan(plan.read_bytes())["features"]
+            rooms = [f for f in features if f["kind"] == "room"]
+            self.assertEqual(len(rooms), count, plan.name)
+            self.assertTrue(all(not room["name"].startswith("Room ") for room in rooms))
+            if plan.name.startswith("04"):
+                walls = [f["points"] for f in features if f["kind"] == "wall"]
+                self.assertTrue(any(abs(x-u) > 150 and abs(y-v) > 100 for (x,y),(u,v) in walls))
+
     def test_oriented_dimensions(self):
         self.assertEqual(decode_image(fixture("JPEG", orientation=6)).shape, (320, 180, 3))
 

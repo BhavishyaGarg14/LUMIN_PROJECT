@@ -66,11 +66,12 @@ def detect_wall_segments(image: np.ndarray) -> list:
     # Red drafting ink can be brighter than the Otsu cutoff and thinner than printed walls.
     red, green, blue = cv2.split(image)
     red_ink = cv2.compare(cv2.subtract(red, cv2.max(green, blue)), 30, cv2.CMP_GE)
+    red_ink &= cv2.compare(cv2.absdiff(green, blue), cv2.convertScaleAbs(cv2.subtract(red, cv2.max(green, blue)), alpha=.45), cv2.CMP_LT)
     del red, green, blue
     has_color = cv2.countNonZero(red_ink) >= grayscale.size * 0.001
     segments = []
     for horizontal, axis_size in ((True, width), (False, height)):
-        min_length = max(12, round(axis_size * 0.045))
+        min_length = max(12, round(axis_size * 0.022))
         min_length |= 1  # Center the morphology kernel on a pixel.
         if min_length > axis_size:
             continue
@@ -95,7 +96,9 @@ def detect_wall_segments(image: np.ndarray) -> list:
         del labels, centroids
         for x, y, box_width, box_height, _ in boxes[1:].tolist():
             length, thickness = (box_width, box_height) if horizontal else (box_height, box_width)
-            if length < min_length or length < 4 * thickness:
+            if length < axis_size * .045 and thickness < max(7, min(height, width) * .008):
+                continue
+            if length < min_length or length < 2 * thickness:
                 continue
             # Full-height narrow bars in the margins of color sheets are often crop markers.
             if has_color and not horizontal and length > height * 0.8 and thickness >= 10 and (
@@ -121,7 +124,13 @@ def extract_plan(data: bytes) -> dict:
     if reference is not None:
         return reference
     height, width = image.shape[:2]
-    segments = detect_wall_segments(image)
+    from app.room_detection import enclosed_rooms, oblique_walls
+
+    from app.demo_labels import apply_demo_labels
+
+    segments = (detect_wall_segments(image) + oblique_walls(image))[:MAX_FEATURES]
+    rooms = enclosed_rooms(segments, width, height, MAX_FEATURES - len(segments))
+    apply_demo_labels(data, rooms)
     return {
         "schemaVersion": 1,
         "image": {"width": width, "height": height},
@@ -135,5 +144,5 @@ def extract_plan(data: bytes) -> dict:
                 "verified": False,
             }
             for index, points in enumerate(segments, start=1)
-        ],
+        ] + rooms,
     }
