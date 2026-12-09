@@ -1,7 +1,10 @@
 import { ImagePlus, ScanLine } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
+import { loadDemoTrace } from "../api/demoTrace";
 import { extractPlan, imageTypes, useMockExtraction } from "../api/extractPlan";
+import { getSavedPlan, listSavedPlans, saveNewPlan, updateSavedPlan } from "../api/planStorage";
+import type { SavedPlanSummary } from "../api/planStorage";
 import { replaceFeature, toFloorPlan, updateFeature, validateExtraction } from "../spatial/extraction";
 import type { ExtractedFeature, Extraction } from "../spatial/extraction";
 import { segmentBetween } from "../spatial/renderGeometry";
@@ -26,21 +29,41 @@ const errorMessage = (error: unknown) => error instanceof Error ? error.message 
 export default function ImportWorkspace() {
   const job = useRef<AbortController | null>(null);
   const objectUrl = useRef<string | null>(null);
+  const pendingSaves = useRef(0);
   const [source, setSource] = useState<{ name: string; url: string }>();
+  const [sourceFile, setSourceFile] = useState<Blob>();
+  const [planId, setPlanId] = useState("");
+  const [savedPlans, setSavedPlans] = useState<SavedPlanSummary[]>([]);
   const [extraction, setExtraction] = useState<Extraction>();
   const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [feedback, setFeedback] = useState("");
   const [revision, setRevision] = useState(0);
   const [selectedId, setSelectedId] = useState("");
   const [showImage, setShowImage] = useState(true);
   const [referenceId, setReferenceId] = useState("");
+  const [addingDoor, setAddingDoor] = useState(false);
   const selected = extraction?.features.find(({ id }) => id === selectedId);
   const geometry = useMemo(() => extraction && toFloorPlan(extraction, revision), [extraction, revision]);
 
   useEffect(() => () => {
     job.current?.abort();
     if (objectUrl.current) URL.revokeObjectURL(objectUrl.current);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    listSavedPlans().then((plans) => {
+      if (!active) return;
+      setSavedPlans((current) => {
+        const existing = new Set(current.map(({ id }) => id));
+        return [...current, ...plans.filter(({ id }) => !existing.has(id))];
+      });
+    }).catch((error: unknown) => {
+      if (active) setError(`Could not load saved plans: ${errorMessage(error)}`);
+    });
+    return () => { active = false; };
   }, []);
 
   async function open(input: File | string) {
@@ -55,7 +78,7 @@ export default function ImportWorkspace() {
       const demo = demos.find(({ file }) => file === input);
       let file: File;
       if (typeof input === "string") {
-        const response = await fetch(`${import.meta.env.BASE_URL}demo-plans/${input}`, { signal: controller.signal });
+        const response = await fetch(`${import.meta.env.BASE_URL}demo-plans/${encodeURIComponent(input)}`, { signal: controller.signal });
         if (!response.ok) throw new Error("Could not load the demo floor plan.");
         file = new File([await response.blob()], input, { type: "image/png" });
       } else {
@@ -65,18 +88,32 @@ export default function ImportWorkspace() {
       url = URL.createObjectURL(file);
       const result = await extractPlan(file, url, controller.signal, demo?.traced ? async (_file, _image, signal) => {
         const trace = demo.file.replace(/\.png$/, ".json");
-        const response = await fetch(`${import.meta.env.BASE_URL}demo-plans/${trace}`, { signal });
-        if (!response.ok) throw new Error("Could not load the traced geometry for this demo plan.");
-        return response.json();
+        return loadDemoTrace(trace, signal);
       } : undefined);
+      controller.signal.throwIfAborted();
+      let savedId = "";
+      let saveError = "";
+      try {
+        const saved = await saveNewPlan(file.name, file, result, "");
+        savedId = saved.id;
+        setSavedPlans((plans) => [{ id: saved.id, name: saved.name, updatedAt: saved.updatedAt },
+          ...plans.filter(({ id }) => id !== saved.id)]);
+      } catch (error) {
+        if (controller.signal.aborted) throw error;
+        saveError = `Plan opened but could not be saved locally: ${errorMessage(error)}`;
+      }
+      controller.signal.throwIfAborted();
       if (objectUrl.current) URL.revokeObjectURL(objectUrl.current);
       objectUrl.current = url;
       setSource({ name: file.name, url });
+      setSourceFile(file);
+      setPlanId(savedId);
       setExtraction(result);
       setReferenceId("");
       setSelectedId(result.features.find(({ kind }) => result.source === "reference_trace" && kind === "room")?.id
         ?? result.features[0]?.id ?? "");
       setRevision((value) => value + 1);
+      setError(saveError);
       setFeedback(result.features.length ? "Geometry ready for review." : "No geometry found. Add a wall to start correcting the plan.");
     } catch (error) {
       if (url) URL.revokeObjectURL(url);
@@ -86,12 +123,63 @@ export default function ImportWorkspace() {
     }
   }
 
-  function commit(next: Extraction, message: string) {
+  async function restoreSavedPlan(id: string) {
+    job.current?.abort();
+    const controller = new AbortController();
+    job.current = controller;
+    let url: string | undefined;
+    setBusy(true);
+    setError("");
+    setFeedback("");
     try {
-      setExtraction(validateExtraction(next, next.image.width, next.image.height));
+      const saved = await getSavedPlan(id);
+      const file = new File([saved.image], saved.name, { type: saved.image.type || "image/png" });
+      url = URL.createObjectURL(file);
+      const image = new Image();
+      image.src = url;
+      await image.decode().catch(() => { throw new Error("The saved plan image could not be read."); });
+      const result = validateExtraction(saved.extraction, image.naturalWidth, image.naturalHeight);
+      controller.signal.throwIfAborted();
+      if (objectUrl.current) URL.revokeObjectURL(objectUrl.current);
+      objectUrl.current = url;
+      setSource({ name: saved.name, url });
+      setSourceFile(saved.image);
+      setPlanId(saved.id);
+      setExtraction(result);
+      setReferenceId(saved.referenceId);
+      setSelectedId(result.features.find(({ kind }) => result.source === "reference_trace" && kind === "room")?.id
+        ?? result.features[0]?.id ?? "");
+      setRevision((value) => value + 1);
+      setFeedback("Saved plan restored.");
+    } catch (error) {
+      if (url) URL.revokeObjectURL(url);
+      if (!controller.signal.aborted) setError(errorMessage(error));
+    } finally {
+      if (!controller.signal.aborted) setBusy(false);
+    }
+  }
+
+  function commit(next: Extraction, message: string, nextReferenceId = referenceId) {
+    try {
+      const validated = validateExtraction(next, next.image.width, next.image.height);
+      setExtraction(validated);
       setRevision((value) => value + 1);
       setFeedback(message);
       setError("");
+      setReferenceId(nextReferenceId);
+      if (planId && source && sourceFile) {
+        pendingSaves.current += 1;
+        setSaving(true);
+        void updateSavedPlan(planId, source.name, sourceFile, validated, nextReferenceId).then((saved) => {
+          setSavedPlans((plans) => [{ id: saved.id, name: saved.name, updatedAt: saved.updatedAt },
+            ...plans.filter(({ id }) => id !== saved.id)]);
+        }).catch((error: unknown) => {
+          setError(`Changes are active, but could not be saved locally: ${errorMessage(error)}`);
+        }).finally(() => {
+          pendingSaves.current -= 1;
+          setSaving(pendingSaves.current > 0);
+        });
+      }
       return true;
     } catch (error) {
       setError(errorMessage(error));
@@ -106,7 +194,7 @@ export default function ImportWorkspace() {
     const wall = extraction.features.find(({ id }) => id === fields.get("reference"));
     if (!wall) return;
     const metresPerPixel = Number(fields.get("distance")) / segmentBetween(wall.points[0], wall.points[1]).length;
-    if (commit({ ...extraction, metresPerPixel }, "Scale calibrated from the reference wall.")) setReferenceId(wall.id);
+    commit({ ...extraction, metresPerPixel }, "Scale calibrated from the reference wall.", wall.id);
   }
 
   function correct(event: FormEvent<HTMLFormElement>) {
@@ -118,9 +206,22 @@ export default function ImportWorkspace() {
     ]);
     const next = updateFeature(selected, points);
     const affectsScale = selected.id === referenceId;
-    if (commit({ ...extraction, metresPerPixel: affectsScale ? null : extraction.metresPerPixel,
+    commit({ ...extraction, metresPerPixel: affectsScale ? null : extraction.metresPerPixel,
       features: replaceFeature(extraction.features, selected, next) },
-    affectsScale ? "Correction saved. Recalibrate the scale using the updated wall." : "Correction saved.") && affectsScale) setReferenceId("");
+    affectsScale ? "Correction saved. Recalibrate the scale using the updated wall." : "Correction saved.",
+    affectsScale ? "" : referenceId);
+  }
+
+  function rename(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!extraction || !selected) return;
+    const name = String(new FormData(event.currentTarget).get("featureName") ?? "").trim();
+    if (!name) {
+      setError("Enter a label for this feature.");
+      return;
+    }
+    const next = { ...selected, name, origin: "corrected" as const, verified: false };
+    commit({ ...extraction, features: replaceFeature(extraction.features, selected, next) }, "Label updated.");
   }
 
   function addWall() {
@@ -131,6 +232,28 @@ export default function ImportWorkspace() {
       points: [[width * .25, height * .5], [width * .75, height * .5]] };
     if (commit({ ...extraction, features: [...extraction.features, feature] }, "Wall added. Set its endpoints in the inspector.")) {
       setSelectedId(id);
+    }
+  }
+
+  function addDoor(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!extraction) return;
+    const fields = new FormData(event.currentTarget);
+    const wallId = String(fields.get("doorWall") ?? "");
+    if (!walls.some(({ id }) => id === wallId)) {
+      setError("Choose a host wall for the doorway.");
+      return;
+    }
+    const feature: ExtractedFeature = {
+      id: `door-${crypto.randomUUID()}`, name: "Door", kind: "door", wallId,
+      origin: "corrected", verified: false,
+      points: [0, 1].map((index): Point => [
+        Number(fields.get(`doorX${index}`)), Number(fields.get(`doorY${index}`)),
+      ]),
+    };
+    if (commit({ ...extraction, features: [...extraction.features, feature] }, "Door added. Review and verify the opening.")) {
+      setSelectedId(feature.id);
+      setAddingDoor(false);
     }
   }
 
@@ -146,8 +269,18 @@ export default function ImportWorkspace() {
             event.currentTarget.value = "";
             if (file) void open(file);
           }} />
+        {savedPlans.length > 0 && <label className="field-label">Saved plans
+          <select className="saved-plan-select" defaultValue="" onChange={(event) => {
+            const id = event.currentTarget.value;
+            event.currentTarget.value = "";
+            if (id) void restoreSavedPlan(id);
+          }}>
+            <option value="" disabled>Choose a saved plan</option>
+            {savedPlans.map(({ id, name }) => <option key={id} value={id}>{name} · {id.slice(0, 8)}</option>)}
+          </select>
+        </label>}
         <label className="field-label">Try a demo plan
-          <select defaultValue="" onChange={(event) => {
+          <select className="demo-plan-select" defaultValue="" onChange={(event) => {
             const file = event.currentTarget.value;
             event.currentTarget.value = "";
             if (file) void open(file);
@@ -158,14 +291,16 @@ export default function ImportWorkspace() {
         </label>
         <p className="muted-text">PNG, JPEG or WebP, up to 15 MB.
           {useMockExtraction && " Offline demo mode overlays sample geometry on your image."}</p>
-        <p className="muted-text" role="status">{busy ? "Extracting floor plan geometry…" : feedback}</p>
+        <p className="muted-text" role="status">{busy ? "Extracting floor plan geometry…" :
+          saving ? "Saving plan changes locally…" : feedback}</p>
         {error && <p className="import-error" role="alert">{error}</p>}
       </div>
     </section>
 
     <section className="map-panel import-map" aria-label="Geometry preview" aria-busy={busy}>
       <div className="map-header">
-        <div><h2>Geometry preview</h2>{source && <p className="muted-text">{source.name}</p>}</div>
+        <div><h2>Geometry preview</h2>{source && <p className="muted-text">{source.name}</p>}
+          {planId && <p className="muted-text" data-plan-id={planId}>Saved locally · Plan ID {planId}</p>}</div>
         {geometry && <span className="plan-metadata">{extraction?.source === "reference_trace" && "Traced reference · "}
           {geometry.scaleConfirmed ? "Calibrated scale" : "Uncalibrated scale"}</span>}
       </div>
@@ -192,7 +327,7 @@ export default function ImportWorkspace() {
         <button className="primary-button" type="submit">Calibrate scale</button>
       </form> : <p className="muted-text">Add a wall with a known length before calibrating.</p>}
       {extraction.metresPerPixel !== null && <button className="outline-button" type="button"
-        onClick={() => { if (commit({ ...extraction, metresPerPixel: null }, "Scale cleared.")) setReferenceId(""); }}>Clear scale</button>}
+        onClick={() => commit({ ...extraction, metresPerPixel: null }, "Scale cleared.", "")}>Clear scale</button>}
     </section>}
 
     {extraction && <aside className="panel import-inspector" aria-label="Geometry inspector">
@@ -204,11 +339,35 @@ export default function ImportWorkspace() {
             {feature.name ?? feature.id} · {names[feature.origin]}{feature.verified ? " · Verified" : ""}
           </option>)}
         </select></label>
-        <button className="outline-button" type="button" onClick={addWall}>Add wall</button>
+        <div className="review-actions">
+          <button className="outline-button" type="button" onClick={addWall}>Add wall</button>
+          <button className="outline-button" type="button" disabled={!walls.length} onClick={() => setAddingDoor((value) => !value)}>
+            {addingDoor ? "Cancel door" : "Add door"}
+          </button>
+        </div>
+        {addingDoor && <form className="panel-section" onSubmit={addDoor}>
+          <label className="field-label">Host wall<select name="doorWall" required>
+            {walls.map(({ id }) => <option key={id} value={id}>{id}</option>)}
+          </select></label>
+          <fieldset className="coordinate-fields"><legend>Door opening endpoints (image px)</legend>
+            {[0, 1].map((index) => <div key={index}>
+              <label className="field-label">Point {index + 1} X<input type="number" name={`doorX${index}`} step="any"
+                required min="0" max={extraction.image.width} /></label>
+              <label className="field-label">Point {index + 1} Y<input type="number" name={`doorY${index}`} step="any"
+                required min="0" max={extraction.image.height} /></label>
+            </div>)}
+          </fieldset>
+          <button className="primary-button" type="submit">Save door</button>
+        </form>}
       </div>
       {selected && <div className="panel-section" key={`${selected.id}-${revision}`}>
         <h3 className="panel-title">{selected.name ?? selected.id}</h3>
         <p className="muted-text">{names[selected.origin]} · {selected.verified ? "Verified by reviewer" : "Needs review"}</p>
+        <form onSubmit={rename}>
+          <label className="field-label">Feature label<input type="text" name="featureName"
+            defaultValue={selected.name ?? selected.id} maxLength={100} required /></label>
+          <button className="outline-button" type="submit">Save label</button>
+        </form>
         <form onSubmit={correct}>
           <fieldset className="coordinate-fields"><legend>Image coordinates (px)</legend>
             {selected.points.map(([x, y], index) => <div key={index}>
@@ -230,9 +389,9 @@ export default function ImportWorkspace() {
             if (commit({ ...extraction, metresPerPixel: affectsScale ? null : extraction.metresPerPixel,
               features: extraction.features.filter(({ id, wallId }) => id !== selected.id && wallId !== selected.id) },
             affectsScale ? "Reference wall removed. Recalibrate the scale." :
-              selected.kind === "wall" ? "Wall and any attached doors removed." : "Feature removed.")) {
+              selected.kind === "wall" ? "Wall and any attached doors removed." : "Feature removed.",
+            affectsScale ? "" : referenceId)) {
               setSelectedId("");
-              if (affectsScale) setReferenceId("");
             }
           }}>{selected.kind === "wall" ? "Remove wall and attached doors" : "Remove feature"}</button>
         </div>

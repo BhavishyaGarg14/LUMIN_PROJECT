@@ -98,5 +98,5 @@ def enclosed_rooms(segments, width, height, limit):
         if 3 <= len(polygon) <= 256:
             polygons.append((polygon / ratio).round(2).tolist())
     polygons.sort(key=lambda p: min((y, x) for x, y in p))
-    return [{"id": f"room-{i}", "name": f"Room {i}", "kind": "room", "points": p,
+    return [{"id": f"room-{i}", "name": f"Unclassified Room {i}", "kind": "room", "points": p,
              "origin": "inferred", "verified": False} for i, p in enumerate(polygons[:limit], 1)]

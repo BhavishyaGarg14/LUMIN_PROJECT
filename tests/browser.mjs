@@ -112,7 +112,13 @@ try {
   const navigation = await send("Page.navigate", { url });
   assert.equal(navigation.errorText, undefined, `Navigation failed for ${url}`);
   await visible(".overview h1", "Plan spaces more people can use.").catch(async (error) => {
-    console.error(await evaluate("document.body?.innerText.slice(0, 500)"), errors);
+    console.error(await evaluate(`JSON.stringify({
+      url: location.href,
+      readyState: document.readyState,
+      title: document.title,
+      heading: document.querySelector(".overview h1")?.textContent,
+      body: document.body?.innerText.slice(0, 500),
+    })`), errors);
     throw error;
   });
   await visible(".cutaway-controls [role=status]", "from the west entrance to Lab 204.");
@@ -236,15 +242,29 @@ try {
   await setValue('input[name=distance]', "11.2");
   await click("Calibrate scale");
   await visible(".import-map .plan-metadata", "Calibrated");
+  await visible(".import-source [role=status]", "Scale calibrated from the reference wall.");
+  const savedPlanId = await evaluate("document.querySelector('[data-plan-id]')?.getAttribute('data-plan-id')");
+  assert.match(savedPlanId, /^[0-9a-f-]{36}$/i, "each imported plan receives a UUID");
+  const importTime = await evaluate("performance.timeOrigin");
+  await send("Page.reload");
+  await until(() => evaluate(`performance.timeOrigin !== ${importTime} && !!document.querySelector('.saved-plan-select')`),
+    "saved plan selector after reload");
+  await visible(".saved-plan-select", "fixture.png");
+  await setValue(".saved-plan-select", savedPlanId);
+  await visible(".import-source [role=status]", "Saved plan restored.");
+  await visible(".import-map .plan-metadata", "Calibrated");
+  assert.equal(await evaluate("document.querySelector('[data-plan-id]')?.getAttribute('data-plan-id')"), savedPlanId);
   const feature = await evaluate("document.querySelector('.import-inspector select').value");
   const mockExtraction = !feature.startsWith("wall-");
   const expectMock = process.env.VITE_LUMIN_MOCK_EXTRACTION === "1";
   if (!process.env.LUMIN_URL) assert.equal(mockExtraction, expectMock, "extraction provider");
-  const reviewFeature = mockExtraction ? "Room 1" : feature;
+  let reviewFeature = mockExtraction ? "Room 1" : feature;
   if (mockExtraction) await setValue(".import-inspector select", reviewFeature);
   await visible(".import-inspector", mockExtraction ? "Inferred" : "Detected");
   if (!mockExtraction) {
-    assert.equal(await evaluate("document.querySelector('.import-inspector select').options.length"), 4);
+    const features = await evaluate("[...document.querySelector('.import-inspector select').options].map(({textContent}) => textContent)");
+    assert.equal(features.filter((label) => label.includes("Detected")).length, 4);
+    assert.ok(features.some((label) => label.includes("Unclassified Room")));
     assert.ok(await evaluate("!!document.querySelector('.import-map .floor-svg image')"), "source image overlay");
     assert.ok(await evaluate("Math.abs(Number(document.querySelector('input[name=x0]').value) - 120) < 5"),
       "detected wall aligns with the fixture");
@@ -252,13 +272,44 @@ try {
   await setValue("input[name=x0]", "128");
   await click("Save correction");
   await visible(".import-source [role=status]", "Correction saved");
+  if (!mockExtraction) await visible(".import-map .plan-metadata", "Uncalibrated");
   await click("Mark verified");
   await visible(".import-inspector", "Verified by reviewer");
+  if (!mockExtraction) {
+    const wallId = await evaluate("document.querySelector('.import-inspector select').value");
+    const wallPoints = await evaluate(`(() => {
+      const x0=Number(document.querySelector('input[name=x0]').value);
+      const y0=Number(document.querySelector('input[name=y0]').value);
+      const x1=Number(document.querySelector('input[name=x1]').value);
+      const y1=Number(document.querySelector('input[name=y1]').value);
+      const length=Math.hypot(x1-x0,y1-y0);
+      const unitX=(x1-x0)/length, unitY=(y1-y0)/length;
+      const centerX=(x0+x1)/2, centerY=(y0+y1)/2;
+      return [[centerX-20*unitX,centerY-20*unitY],[centerX+20*unitX,centerY+20*unitY]];
+    })()`);
+    await click("Add door");
+    await setValue('select[name=doorWall]', wallId);
+    for (let point = 0; point < 2; point++) {
+      await setValue(`input[name=doorX${point}]`, String(wallPoints[point][0]));
+      await setValue(`input[name=doorY${point}]`, String(wallPoints[point][1]));
+    }
+    await click("Save door");
+    await visible(".import-inspector", "Door · Manually corrected");
+
+    const roomId = await evaluate("[...document.querySelector('.import-inspector select').options].find(({textContent}) => textContent.includes('Unclassified Room'))?.value");
+    assert.ok(roomId, "OpenCV-only room labels stay unclassified");
+    await setValue(".import-inspector select", roomId);
+    await setValue('input[name=featureName]', "Meeting Room");
+    await click("Save label");
+    await visible(".import-inspector", "Meeting Room");
+    await visible(".import-inspector", "Needs review");
+    reviewFeature = "Meeting Room";
+  }
   await shot("import-desktop");
   await click("3D", ".import-map");
   await visible(".volume-caption", reviewFeature);
   await click("2D", ".import-map");
-  assert.equal(await evaluate(`${findButton(`${reviewFeature}, verified`, ".floor-svg")}.getAttribute('aria-pressed')`), "true");
+  assert.equal(await evaluate(`${findButton(`${reviewFeature}, corrected`, ".floor-svg")}.getAttribute('aria-pressed')`), "true");
   for (const width of [1024, 768, 390, 320]) {
     await size(width, 844);
     assert.ok(await evaluate("document.documentElement.scrollWidth <= innerWidth"), `overflow at ${width}px`);
@@ -267,8 +318,8 @@ try {
       await shot("import-mobile");
     }
   }
-  const demoChooser = ".import-source select";
   await size(1440, 900);
+  const demoChooser = ".demo-plan-select";
   for (const [plan, room] of [
     ["06-iiitd-rd-b219.png", "B-219 Meeting Area"],
     ["07-iiitd-lhc-third-floor.png", "Placement Officer"],

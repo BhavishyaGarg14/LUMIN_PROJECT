@@ -188,6 +188,18 @@ class ExtractionTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["features"], [])
 
+    def test_room_without_semantic_evidence_is_unclassified(self):
+        image = Image.new("RGB", (320, 180), "white")
+        ImageDraw.Draw(image).rectangle((30, 30, 290, 150), outline="black", width=5)
+        output = BytesIO()
+        image.save(output, format="PNG")
+
+        response = self.upload(output.getvalue())
+        self.assertEqual(response.status_code, 200)
+        rooms = [feature for feature in response.json()["features"] if feature["kind"] == "room"]
+        self.assertTrue(rooms)
+        self.assertTrue(all(room["name"].startswith("Unclassified Room") for room in rooms))
+
     def test_unsupported_format_checked_from_bytes(self):
         response = self.upload(fixture("GIF"))
         self.assertEqual(response.status_code, 415)
